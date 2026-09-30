@@ -6,7 +6,8 @@
     "build": "pnpm --filter @poker/web build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "start": "pnpm --parallel --filter @poker/web --filter @poker/server start"
   },
   "packageManager": "pnpm@12.8.1",
   "engines": {
