@@ -29,6 +29,7 @@ async function start() {
       turnTimeMs: 30_000,
       startDelayMs: 50,
       nextHandDelayMs: 50,
+      disconnectGraceMs: 60_000,
     },
   });
 }

@@ -13,6 +13,7 @@ const SETTINGS: TableSettings = {
   turnTimeMs: 10_000,
   startDelayMs: 1_000,
   nextHandDelayMs: 2_000,
+  disconnectGraceMs: 60_000,
 };
 
 let table: Table;
@@ -179,6 +180,39 @@ describe("actions and timers", () => {
     while (table.isHandRunning) table.act("a", { type: "check" });
     expect(table.seats[3]).toBeNull();
     expect(chipsOnTable()).toBeLessThanOrEqual(2000);
+  });
+
+  it("a player offline for too long gives up the seat", () => {
+    table.sit("a", { seat: 0, name: "Алиса", weapon: "blaster" });
+    table.setConnected("a", false);
+    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs - 1);
+    expect(table.seats[0]).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(table.seats[0]).toBeNull();
+  });
+
+  it("coming back in time keeps the seat", () => {
+    table.sit("a", { seat: 0, name: "Алиса", weapon: "blaster" });
+    table.setConnected("a", false);
+    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs / 2);
+    table.setConnected("a", true);
+    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs);
+    expect(table.seats[0]?.name).toBe("Алиса");
+  });
+
+  it("going offline mid-hand plays the hand out, then frees the seat", () => {
+    table.dispose();
+    // Grace shorter than a turn, so the hand is still running when it expires.
+    table = new Table({ ...SETTINGS, disconnectGraceMs: 1_000 }, () => {});
+    headsUp();
+    table.setConnected("b", false);
+    vi.advanceTimersByTime(1_000);
+    expect(table.seats[3]!.leaving).toBe(true);
+    while (table.isHandRunning) {
+      const legal = getLegalActions(table.hand!)!;
+      table.act("a", legal.canCheck ? { type: "check" } : { type: "call" });
+    }
+    expect(table.seats[3]).toBeNull();
   });
 
   it("disconnected players are sat out when the hand ends", () => {

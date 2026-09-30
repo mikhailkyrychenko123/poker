@@ -18,6 +18,7 @@ const server = await startGameServer({
     turnTimeMs: 25_000,
     startDelayMs: 3_000,
     nextHandDelayMs: 5_000,
+    disconnectGraceMs: 60_000,
   },
 });
 

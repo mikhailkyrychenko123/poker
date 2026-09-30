@@ -23,6 +23,8 @@ export type TableSettings = {
   startDelayMs: number;
   /** How long results stay on the table before the next hand. */
   nextHandDelayMs: number;
+  /** An offline player loses the seat after this long. */
+  disconnectGraceMs: number;
 };
 
 export type SeatedPlayer = {
@@ -62,6 +64,7 @@ export class Table {
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
   private lastChatAt = new Map<string, number>();
+  private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     readonly settings: TableSettings,
@@ -159,6 +162,21 @@ export class Table {
     const seat = this.seatOf(playerId);
     if (seat === null) return;
     this.seats[seat]!.connected = connected;
+
+    // A player who stays offline gives up the seat, so ghosts don't block the table.
+    clearTimeout(this.disconnectTimers.get(playerId));
+    this.disconnectTimers.delete(playerId);
+    if (!connected) {
+      const timer = setTimeout(() => {
+        this.disconnectTimers.delete(playerId);
+        const current = this.seatOf(playerId);
+        const player = current === null ? null : this.seats[current]!;
+        if (!player || player.connected || player.leaving) return;
+        this.addLog({ kind: "system", text: `${player.name}: нет связи` });
+        this.standUp(playerId);
+      }, this.settings.disconnectGraceMs);
+      this.disconnectTimers.set(playerId, timer);
+    }
     this.onChange();
   }
 
@@ -184,6 +202,8 @@ export class Table {
   /** Stops timers (tests, shutdown). */
   dispose() {
     this.clearTurnTimer();
+    for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
+    this.disconnectTimers.clear();
     if (this.nextHandTimer) clearTimeout(this.nextHandTimer);
     this.nextHandTimer = null;
   }
