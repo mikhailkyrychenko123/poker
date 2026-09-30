@@ -5,6 +5,15 @@ chcp 65001 >nul
 title Покер по Теремковски
 cd /d "%~dp0"
 
+rem Explorer may still have the PATH from before Node/pnpm were installed.
+where pnpm >nul 2>nul || set "PATH=%APPDATA%\npm;%PATH%"
+where node >nul 2>nul || set "PATH=D:\nodejs;%ProgramFiles%\nodejs;%PATH%"
+where pnpm >nul 2>nul || (
+  echo Не найден pnpm. Откройте терминал и выполните: npm install -g pnpm
+  pause
+  exit /b 1
+)
+
 netstat -ano | findstr /R /C:":3000 .*LISTENING" /C:":3001 .*LISTENING" >nul
 if not errorlevel 1 (
   echo Порт 3000 или 3001 уже занят — похоже, игра уже запущена.
