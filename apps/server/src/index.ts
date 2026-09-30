@@ -15,10 +15,11 @@ const server = await startGameServer({
     ante: 0,
     seats: 6,
     buyIn: 2000,
-    turnTimeMs: 25_000,
+    turnTimeMs: 10 * 60_000,
     startDelayMs: 3_000,
     nextHandDelayMs: 5_000,
-    disconnectGraceMs: 60_000,
+    // Friends' table: nobody is ever removed for being away.
+    disconnectGraceMs: null,
   },
 });
 

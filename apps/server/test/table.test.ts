@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Table, type TableSettings } from "../src/table";
 import { buildView } from "../src/view";
 
+const GRACE_MS = 60_000;
+
 const SETTINGS: TableSettings = {
   name: "Тестовый стол",
   smallBlind: 10,
@@ -13,7 +15,7 @@ const SETTINGS: TableSettings = {
   turnTimeMs: 10_000,
   startDelayMs: 1_000,
   nextHandDelayMs: 2_000,
-  disconnectGraceMs: 60_000,
+  disconnectGraceMs: GRACE_MS,
 };
 
 let table: Table;
@@ -185,18 +187,27 @@ describe("actions and timers", () => {
   it("a player offline for too long gives up the seat", () => {
     table.sit("a", { seat: 0, name: "Алиса", weapon: "blaster" });
     table.setConnected("a", false);
-    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs - 1);
+    vi.advanceTimersByTime(GRACE_MS - 1);
     expect(table.seats[0]).not.toBeNull();
     vi.advanceTimersByTime(1);
     expect(table.seats[0]).toBeNull();
   });
 
+  it("with no grace limit an offline player keeps the seat forever", () => {
+    table.dispose();
+    table = new Table({ ...SETTINGS, disconnectGraceMs: null }, () => {});
+    table.sit("a", { seat: 0, name: "Алиса", weapon: "blaster" });
+    table.setConnected("a", false);
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    expect(table.seats[0]?.name).toBe("Алиса");
+  });
+
   it("coming back in time keeps the seat", () => {
     table.sit("a", { seat: 0, name: "Алиса", weapon: "blaster" });
     table.setConnected("a", false);
-    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs / 2);
+    vi.advanceTimersByTime(GRACE_MS / 2);
     table.setConnected("a", true);
-    vi.advanceTimersByTime(SETTINGS.disconnectGraceMs);
+    vi.advanceTimersByTime(GRACE_MS);
     expect(table.seats[0]?.name).toBe("Алиса");
   });
 

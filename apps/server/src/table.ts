@@ -23,8 +23,8 @@ export type TableSettings = {
   startDelayMs: number;
   /** How long results stay on the table before the next hand. */
   nextHandDelayMs: number;
-  /** An offline player loses the seat after this long. */
-  disconnectGraceMs: number;
+  /** An offline player loses the seat after this long; null = keeps it forever. */
+  disconnectGraceMs: number | null;
 };
 
 export type SeatedPlayer = {
@@ -166,7 +166,7 @@ export class Table {
     // A player who stays offline gives up the seat, so ghosts don't block the table.
     clearTimeout(this.disconnectTimers.get(playerId));
     this.disconnectTimers.delete(playerId);
-    if (!connected) {
+    if (!connected && this.settings.disconnectGraceMs !== null) {
       const timer = setTimeout(() => {
         this.disconnectTimers.delete(playerId);
         const current = this.seatOf(playerId);
