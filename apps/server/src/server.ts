@@ -1,81 +1,234 @@
-import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Ack, ClientToServerEvents, ServerToClientEvents } from "@poker/protocol";
+import {
+  type Ack,
+  type AuthResponse,
+  type ClientToServerEvents,
+  MAX_NAME_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  type ServerToClientEvents,
+  type User,
+} from "@poker/protocol";
 import { Server, type Socket } from "socket.io";
-import { Table, TableError, type TableSettings } from "./table";
-import { buildView } from "./view";
+import { hashPassword, hashToken, newInviteCode, newToken, verifyPassword } from "./auth";
+import { Db, type UserRow } from "./db";
+import { Table, TableError, type TableSettings, sanitize } from "./table";
+import { buildAdminState, buildView } from "./view";
 
-type SocketData = { token: string; playerId: string };
+type SocketData = { userId: string };
 type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
 export type GameServerOptions = {
   port: number;
   host?: string;
+  /** SQLite file path, or ":memory:". */
+  dbPath: string;
+  /** Defaults; blinds, ante and turn time saved from the admin panel take precedence. */
   settings: TableSettings;
   /** Allowed browser origins; any origin when omitted. */
   corsOrigins?: string[];
+  now?: () => number;
 };
 
-export async function startGameServer({ port, host = "0.0.0.0", settings, corsOrigins }: GameServerOptions) {
-  const http = createServer((_req, res) => {
-    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Poker game server");
+const MAX_BODY_BYTES = 10_000;
+const LOGIN_WINDOW_MS = 10 * 60_000;
+const MAX_FAILED_LOGINS = 10;
+
+const publicUser = (u: UserRow): User => ({ id: u.id, name: u.name, isAdmin: u.isAdmin });
+
+export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings, corsOrigins, now = Date.now }: GameServerOptions) {
+  const db = new Db(dbPath);
+  const connections = new Map<string, number>();
+  const failedLogins = new Map<string, number[]>();
+
+  const http = createServer((req, res) => {
+    handleHttp(req, res).catch((e) => {
+      console.error(e);
+      sendJson(res, 500, { error: "Ошибка сервера" });
+    });
   });
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(http, {
     cors: { origin: corsOrigins ?? true },
   });
 
-  // Temporary identity until accounts arrive: a random token per browser tab.
-  const sessions = new Map<string, string>();
-  const connections = new Map<string, number>();
-
   const broadcast = () => {
+    const connected = new Set([...connections].filter(([, n]) => n > 0).map(([id]) => id));
+    const lastResults = db.lastResults();
+    let adminState: ReturnType<typeof buildAdminState> | null = null;
     for (const socket of io.sockets.sockets.values()) {
-      socket.emit("state", buildView(table, socket.data.playerId));
+      const user = db.user(socket.data.userId);
+      if (!user) {
+        socket.disconnect(true);
+        continue;
+      }
+      socket.emit("state", buildView(table, user, lastResults));
+      if (user.isAdmin) socket.emit("admin", (adminState ??= buildAdminState(table, db, connected)));
     }
   };
-  const table = new Table(settings, broadcast);
+  const table = new Table({ ...settings }, db, broadcast, now);
+
+  // ---------- HTTP: accounts ----------
+
+  async function handleHttp(req: IncomingMessage, res: ServerResponse) {
+    const origin = req.headers.origin;
+    if (origin && (!corsOrigins || corsOrigins.includes(origin))) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "origin");
+      res.setHeader("access-control-allow-headers", "content-type, authorization");
+      res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    }
+    if (req.method === "OPTIONS") {
+      res.writeHead(204).end();
+      return;
+    }
+
+    const route = `${req.method} ${new URL(req.url ?? "/", "http://x").pathname}`;
+    switch (route) {
+      case "GET /":
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("Poker game server");
+        return;
+
+      case "GET /api/status":
+        return sendJson(res, 200, { needsSetup: db.countUsers() === 0 });
+
+      case "POST /api/register": {
+        const body = await readJson(req);
+        const name = sanitize(body.name, MAX_NAME_LENGTH);
+        const password = typeof body.password === "string" ? body.password : "";
+        const invite = typeof body.invite === "string" ? body.invite : "";
+        const firstUser = db.countUsers() === 0;
+        if (name.length < 2) return sendJson(res, 400, { error: "Имя — хотя бы 2 символа" });
+        if (password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
+          return sendJson(res, 400, { error: `Пароль — не короче ${MIN_PASSWORD_LENGTH} символов` });
+        }
+        if (!firstUser && !db.isInviteOpen(invite)) {
+          return sendJson(res, 403, { error: "Приглашение недействительно или уже использовано" });
+        }
+        if (db.userWithPasswordByName(name)) return sendJson(res, 409, { error: "Такое имя уже занято" });
+        const passwordHash = await hashPassword(password);
+        const user = db.transaction(() => {
+          // Re-check inside the transaction: the invite may have been used meanwhile.
+          if (!firstUser && !db.isInviteOpen(invite)) return null;
+          const created = db.createUser(name, passwordHash, firstUser, now());
+          if (!firstUser) db.useInvite(invite, created.id, now());
+          return created;
+        });
+        if (!user) return sendJson(res, 403, { error: "Приглашение уже использовано" });
+        broadcast();
+        return sendJson(res, 200, issueToken(user));
+      }
+
+      case "POST /api/login": {
+        const ip = req.socket.remoteAddress ?? "";
+        const recent = (failedLogins.get(ip) ?? []).filter((t) => now() - t < LOGIN_WINDOW_MS);
+        if (recent.length >= MAX_FAILED_LOGINS) {
+          return sendJson(res, 429, { error: "Слишком много попыток, подождите 10 минут" });
+        }
+        const body = await readJson(req);
+        const found = typeof body.name === "string" ? db.userWithPasswordByName(body.name) : null;
+        const ok = found && typeof body.password === "string" && (await verifyPassword(body.password, found.passwordHash));
+        if (!ok) {
+          failedLogins.set(ip, [...recent, now()]);
+          return sendJson(res, 401, { error: "Неверное имя или пароль" });
+        }
+        return sendJson(res, 200, issueToken(found));
+      }
+
+      case "POST /api/logout": {
+        const token = bearer(req);
+        if (token) db.deleteToken(hashToken(token));
+        return sendJson(res, 200, {});
+      }
+
+      case "GET /api/me": {
+        const token = bearer(req);
+        const user = token ? db.userByToken(hashToken(token)) : null;
+        if (!user) return sendJson(res, 401, { error: "Нужно войти" });
+        return sendJson(res, 200, { user: publicUser(user) });
+      }
+
+      default:
+        return sendJson(res, 404, { error: "Не найдено" });
+    }
+  }
+
+  function issueToken(user: UserRow): AuthResponse {
+    const token = newToken();
+    db.saveToken(hashToken(token), user.id, now());
+    return { token, user: publicUser(user) };
+  }
+
+  // ---------- sockets: the table ----------
 
   io.use((socket, next) => {
-    const offered: unknown = socket.handshake.auth?.token;
-    let token = typeof offered === "string" ? offered : "";
-    let playerId = sessions.get(token);
-    if (!playerId) {
-      token = randomUUID();
-      playerId = randomUUID();
-      sessions.set(token, playerId);
-    }
-    socket.data = { token, playerId };
+    const token: unknown = socket.handshake.auth?.token;
+    const user = typeof token === "string" ? db.userByToken(hashToken(token)) : null;
+    if (!user) return next(new Error("unauthorized"));
+    socket.data = { userId: user.id };
     next();
   });
 
   io.on("connection", (socket: GameSocket) => {
-    const { playerId, token } = socket.data;
-    connections.set(playerId, (connections.get(playerId) ?? 0) + 1);
-    socket.emit("session", { token, playerId });
-    table.setConnected(playerId, true);
-    socket.emit("state", buildView(table, playerId));
+    const { userId } = socket.data;
+    connections.set(userId, (connections.get(userId) ?? 0) + 1);
+    table.setConnected(userId, true);
+    broadcast();
 
-    socket.on("sit", (request, ack) => run(ack, () => table.sit(playerId, request)));
-    socket.on("standUp", (ack) => run(ack, () => table.standUp(playerId)));
-    socket.on("sitOut", (value, ack) => run(ack, () => table.setSittingOut(playerId, value === true)));
-    socket.on("rebuy", (ack) => run(ack, () => table.rebuy(playerId)));
-    socket.on("action", (action, ack) => run(ack, () => table.act(playerId, action)));
-    socket.on("chat", (text, ack) => run(ack, () => table.chat(playerId, text)));
+    socket.on("sit", (request, ack) => run(ack, () => table.sit(userId, request)));
+    socket.on("standUp", (ack) => run(ack, () => table.standUp(userId)));
+    socket.on("sitOut", (value, ack) => run(ack, () => table.setSittingOut(userId, value === true)));
+    socket.on("action", (action, ack) => run(ack, () => table.act(userId, action)));
+    socket.on("chat", (text, ack) => run(ack, () => table.chat(userId, text)));
+
+    // Admin commands; the role is re-checked on every call.
+    const admin = (ack: unknown, command: () => void | Promise<void>) =>
+      run(ack, () => {
+        if (!db.user(userId)?.isAdmin) throw new TableError("Только для админа");
+        return command();
+      });
+    socket.on("admin:settings", (s, ack) => admin(ack, () => table.updateSettings(s)));
+    socket.on("admin:startGame", (players, ack) => admin(ack, () => table.startGame(players)));
+    socket.on("admin:endGame", (ack) => admin(ack, () => table.endGame()));
+    socket.on("admin:addPlayer", (p, ack) => admin(ack, () => table.addPlayer(p?.userId, p?.chips)));
+    socket.on("admin:setChips", (p, ack) => admin(ack, () => table.setChips(p?.userId, p?.chips)));
+    socket.on("admin:resetHand", (dealer, ack) => admin(ack, () => table.resetHand(dealer ?? null)));
+    socket.on("admin:kick", (id, ack) => admin(ack, () => table.kick(id)));
+    socket.on("admin:createInvite", (ack) =>
+      admin(ack, () => {
+        db.createInvite(newInviteCode(), now());
+        broadcast();
+      }),
+    );
+    socket.on("admin:deleteInvite", (code, ack) =>
+      admin(ack, () => {
+        db.deleteInvite(String(code));
+        broadcast();
+      }),
+    );
+    socket.on("admin:setPassword", (request, ack) =>
+      admin(ack, async () => {
+        const password = request?.password;
+        if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+          throw new TableError(`Пароль — не короче ${MIN_PASSWORD_LENGTH} символов`);
+        }
+        if (!db.user(request.userId)) throw new TableError("Нет такого игрока");
+        db.setPassword(request.userId, await hashPassword(password));
+      }),
+    );
 
     socket.on("disconnect", () => {
-      const left = (connections.get(playerId) ?? 1) - 1;
-      connections.set(playerId, left);
-      if (left === 0) table.setConnected(playerId, false);
+      const left = (connections.get(userId) ?? 1) - 1;
+      connections.set(userId, left);
+      if (left === 0) table.setConnected(userId, false);
+      broadcast();
     });
   });
 
-  /** Runs a table command and reports user-facing errors through the ack (clients may omit it). */
-  function run(ack: unknown, command: () => void) {
+  /** Runs a command and reports user-facing errors through the ack (clients may omit it). */
+  async function run(ack: unknown, command: () => void | Promise<void>) {
     const reply = typeof ack === "function" ? (ack as (result: Ack) => void) : () => {};
     try {
-      command();
+      await command();
       reply({ ok: true });
     } catch (e) {
       if (e instanceof TableError) {
@@ -91,10 +244,38 @@ export async function startGameServer({ port, host = "0.0.0.0", settings, corsOr
 
   return {
     table,
+    db,
     port: (http.address() as AddressInfo).port,
     close: async () => {
       table.dispose();
       await io.close();
+      db.close();
     },
   };
 }
+
+function bearer(req: IncomingMessage) {
+  const header = req.headers.authorization ?? "";
+  return header.startsWith("Bearer ") ? header.slice(7) : null;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new Error("Body too large");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+

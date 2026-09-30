@@ -62,7 +62,6 @@ export type TableView = {
   smallBlind: number;
   bigBlind: number;
   ante: number;
-  buyIn: number;
   handNumber: number;
   /** waiting: not enough players; playing: a hand is running; handOver: results shown, next hand soon. */
   status: "waiting" | "playing" | "handOver";
@@ -82,24 +81,98 @@ export type TableView = {
   heroOptions: HeroOptions | null;
   winningCards?: Card[];
   log: LogEntry[];
+  /** Whether a "big game" is running; players can only sit during one. */
+  gameActive: boolean;
+  /** The logged-in viewer. */
+  viewer: {
+    userId: string;
+    name: string;
+    isAdmin: boolean;
+    /** Part of the current big game (the admin added them). */
+    inGame: boolean;
+    /** Chips in the current big game, outside a running hand. */
+    chips: number | null;
+    weapon: Weapon;
+  };
   /** Controls for a seated viewer. */
-  me: { sittingOut: boolean; canRebuy: boolean } | null;
+  me: { sittingOut: boolean } | null;
+  /** Results of the last finished big game, shown while no game is running. */
+  lastResults: GameResult[] | null;
 };
+
+export type GameResult = { name: string; startingChips: number; addedChips: number; finalChips: number };
 
 export type Ack = { ok: true } | { ok: false; error: string };
 
-export type SitRequest = { seat: number; name: string; weapon: Weapon };
+export type SitRequest = { seat: number; weapon: Weapon };
+
+// ---------- accounts (HTTP API on the game server) ----------
+
+export type User = { id: string; name: string; isAdmin: boolean };
+
+export const MIN_PASSWORD_LENGTH = 6;
+
+export type AuthResponse = { token: string; user: User };
+
+/** GET /api/status */
+export type ServerStatus = { needsSetup: boolean };
+
+// ---------- admin ----------
+
+export type TableSettingsInput = {
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
+  /** Seconds per turn. */
+  turnTimeSec: number;
+};
+
+export type AdminState = {
+  settings: TableSettingsInput;
+  game: {
+    startedAt: number;
+    players: {
+      userId: string;
+      name: string;
+      startingChips: number;
+      addedChips: number;
+      /** Chips outside the running hand (a running hand is refunded on reset). */
+      chips: number;
+      seat: number | null;
+      connected: boolean;
+      inHand: boolean;
+    }[];
+  } | null;
+  lastResults: GameResult[] | null;
+  hand: { running: boolean; number: number; dealerSeat: number | null; nextDealerSeat: number | null };
+  seats: { seat: number; userId: string; name: string }[];
+  users: { id: string; name: string; isAdmin: boolean; createdAt: number }[];
+  invites: { code: string; createdAt: number }[];
+};
+
+export type AdminCommands = {
+  "admin:settings": (settings: TableSettingsInput, ack: (result: Ack) => void) => void;
+  "admin:startGame": (players: { userId: string; chips: number }[], ack: (result: Ack) => void) => void;
+  "admin:endGame": (ack: (result: Ack) => void) => void;
+  "admin:addPlayer": (player: { userId: string; chips: number }, ack: (result: Ack) => void) => void;
+  "admin:setChips": (player: { userId: string; chips: number }, ack: (result: Ack) => void) => void;
+  /** Aborts the running hand, refunds every bet and deals the next hand with this dealer (null = next in turn). */
+  "admin:resetHand": (dealerSeat: number | null, ack: (result: Ack) => void) => void;
+  "admin:kick": (userId: string, ack: (result: Ack) => void) => void;
+  "admin:createInvite": (ack: (result: Ack) => void) => void;
+  "admin:deleteInvite": (code: string, ack: (result: Ack) => void) => void;
+  "admin:setPassword": (request: { userId: string; password: string }, ack: (result: Ack) => void) => void;
+};
 
 export interface ServerToClientEvents {
-  session: (session: { token: string; playerId: string }) => void;
   state: (view: TableView) => void;
+  admin: (state: AdminState) => void;
 }
 
-export interface ClientToServerEvents {
+export interface ClientToServerEvents extends AdminCommands {
   sit: (request: SitRequest, ack: (result: Ack) => void) => void;
   standUp: (ack: (result: Ack) => void) => void;
   sitOut: (value: boolean, ack: (result: Ack) => void) => void;
-  rebuy: (ack: (result: Ack) => void) => void;
   action: (action: PlayerAction, ack: (result: Ack) => void) => void;
   chat: (text: string, ack: (result: Ack) => void) => void;
 }

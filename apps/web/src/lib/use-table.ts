@@ -1,62 +1,54 @@
 "use client";
 
 import type { PlayerAction } from "@poker/engine";
-import {
-  type Ack,
-  type ClientToServerEvents,
-  GAME_SERVER_PORT,
-  type ServerToClientEvents,
-  type SitRequest,
-  type TableView,
+import type {
+  Ack,
+  AdminState,
+  ClientToServerEvents,
+  ServerToClientEvents,
+  SitRequest,
+  TableSettingsInput,
+  TableView,
 } from "@poker/protocol";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Socket, io } from "socket.io-client";
+import { forgetToken, gameServerUrl, getToken } from "./auth";
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-// Per-tab identity until accounts exist: reloading keeps your seat,
-// a new tab is a new player (handy for testing with several tabs).
-const TOKEN_KEY = "poker.token";
+const ACK_TIMEOUT_MS = 8000;
 
-function readToken() {
-  try {
-    return sessionStorage.getItem(TOKEN_KEY) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function saveToken(token: string) {
-  try {
-    sessionStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // storage unavailable (private mode): the seat is lost on reload, nothing else breaks
-  }
-}
-
-function serverUrl() {
-  return process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? `${location.protocol}//${location.hostname}:${GAME_SERVER_PORT}`;
-}
-
-const ACK_TIMEOUT_MS = 5000;
-
+/** Live connection to the game server; sends logged-out users to /login. */
 export function useTable() {
+  const router = useRouter();
   const socketRef = useRef<GameSocket | null>(null);
   const [view, setView] = useState<TableView | null>(null);
+  const [admin, setAdmin] = useState<AdminState | null>(null);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    const socket: GameSocket = io(serverUrl(), { auth: (cb) => cb({ token: readToken() }) });
-    socket.on("session", ({ token }) => saveToken(token));
+    if (!getToken()) {
+      router.replace("/login");
+      return;
+    }
+    const socket: GameSocket = io(gameServerUrl(), { auth: (cb) => cb({ token: getToken() ?? "" }) });
     socket.on("state", setView);
+    socket.on("admin", setAdmin);
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => setConnected(false));
+    socket.on("connect_error", (err) => {
+      if (err.message === "unauthorized") {
+        forgetToken();
+        router.replace("/login");
+      }
+    });
     socketRef.current = socket;
     return () => {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [router]);
 
   /** Sends a command and resolves with the server's verdict (never throws). */
   const send = useCallback(async (emit: (socket: GameSocket) => Promise<Ack>): Promise<Ack> => {
@@ -69,14 +61,29 @@ export function useTable() {
     }
   }, []);
 
-  const commands = {
+  return {
+    view,
+    admin,
+    connected,
     sit: (request: SitRequest) => send((s) => s.emitWithAck("sit", request)),
     standUp: () => send((s) => s.emitWithAck("standUp")),
     sitOut: (value: boolean) => send((s) => s.emitWithAck("sitOut", value)),
-    rebuy: () => send((s) => s.emitWithAck("rebuy")),
     action: (action: PlayerAction) => send((s) => s.emitWithAck("action", action)),
     chat: (text: string) => send((s) => s.emitWithAck("chat", text)),
+    adminCommands: {
+      settings: (settings: TableSettingsInput) => send((s) => s.emitWithAck("admin:settings", settings)),
+      startGame: (players: { userId: string; chips: number }[]) => send((s) => s.emitWithAck("admin:startGame", players)),
+      endGame: () => send((s) => s.emitWithAck("admin:endGame")),
+      addPlayer: (userId: string, chips: number) => send((s) => s.emitWithAck("admin:addPlayer", { userId, chips })),
+      setChips: (userId: string, chips: number) => send((s) => s.emitWithAck("admin:setChips", { userId, chips })),
+      resetHand: (dealerSeat: number | null) => send((s) => s.emitWithAck("admin:resetHand", dealerSeat)),
+      kick: (userId: string) => send((s) => s.emitWithAck("admin:kick", userId)),
+      createInvite: () => send((s) => s.emitWithAck("admin:createInvite")),
+      deleteInvite: (code: string) => send((s) => s.emitWithAck("admin:deleteInvite", code)),
+      setPassword: (userId: string, password: string) =>
+        send((s) => s.emitWithAck("admin:setPassword", { userId, password })),
+    },
   };
-
-  return { view, connected, ...commands };
 }
+
+export type AdminCommandsApi = ReturnType<typeof useTable>["adminCommands"];

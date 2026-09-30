@@ -4,7 +4,6 @@ import type { PlayerAction } from "@poker/engine";
 import type { Ack, ActionType, TableView } from "@poker/protocol";
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
-import { formatChips } from "@/lib/format";
 import { useTable } from "@/lib/use-table";
 import { ActionPanel } from "./ActionPanel";
 import { BetSpot, DealerButton } from "./Chips";
@@ -50,6 +49,14 @@ export function TableScreen() {
   const bets = view.seats.reduce((sum, s) => sum + (s.player?.bet ?? 0), 0);
   const collected = view.pots.reduce((sum, p) => sum + p, 0);
   const isSpectator = view.heroSeat === null;
+  const canSit = isSpectator && view.gameActive && view.viewer.inGame;
+  const waitingMessage = !view.gameActive
+    ? "Большая игра ещё не начата — ждём админа"
+    : isSpectator && !view.viewer.inGame
+      ? "Вас нет в этой игре — попросите админа добавить"
+      : isSpectator
+        ? "Выберите свободное место"
+        : "Ждём игроков — нужно хотя бы двое";
 
   return (
     <div className="flex h-dvh flex-col">
@@ -57,7 +64,6 @@ export function TableScreen() {
         view={view}
         connected={connected}
         onSitOut={(value) => table.sitOut(value).then(report)}
-        onRebuy={() => table.rebuy().then(report)}
         onStandUp={() => table.standUp().then(report)}
       />
       <Stage>
@@ -66,7 +72,7 @@ export function TableScreen() {
         {view.seats.map(({ index, player }) => {
           const layout = SEAT_LAYOUT[screenPosition(index, view.heroSeat)];
           if (!player) {
-            return <EmptySeat key={index} pos={layout.seat} onSit={isSpectator ? () => setSitSeat(index) : undefined} />;
+            return <EmptySeat key={index} pos={layout.seat} onSit={canSit ? () => setSitSeat(index) : undefined} />;
           }
           return (
             <Fragment key={index}>
@@ -94,9 +100,7 @@ export function TableScreen() {
         )}
         <Pot collected={collected} total={collected + bets} />
         {view.status === "waiting" ? (
-          <TableMessage>
-            {isSpectator ? "Выберите свободное место" : "Ждём игроков — нужно хотя бы двое"}
-          </TableMessage>
+          <TableMessage>{waitingMessage}</TableMessage>
         ) : (
           <Board cards={view.board} winningCards={view.winningCards} />
         )}
@@ -123,7 +127,8 @@ export function TableScreen() {
       {sitSeat !== null && (
         <SitDialog
           seat={sitSeat}
-          buyIn={view.buyIn}
+          chips={view.viewer.chips ?? 0}
+          initialWeapon={view.viewer.weapon}
           onClose={() => setSitSeat(null)}
           onSit={async (request) => {
             const ack = await table.sit(request);
@@ -139,11 +144,10 @@ type HeaderProps = {
   view: TableView;
   connected: boolean;
   onSitOut: (value: boolean) => void;
-  onRebuy: () => void;
   onStandUp: () => void;
 };
 
-function TableHeader({ view, connected, onSitOut, onRebuy, onStandUp }: HeaderProps) {
+function TableHeader({ view, connected, onSitOut, onStandUp }: HeaderProps) {
   const { me } = view;
   return (
     <header className="relative z-10 flex h-[52px] shrink-0 items-center gap-4 border-b-2 border-brass-dark bg-[linear-gradient(180deg,#3a2012,#1f1008)] px-4 shadow-[0_4px_12px_rgba(0,0,0,.5)]">
@@ -163,12 +167,12 @@ function TableHeader({ view, connected, onSitOut, onRebuy, onStandUp }: HeaderPr
       </div>
 
       <div className="ml-auto flex items-center gap-2 text-[13px]">
-        {me?.canRebuy && (
-          <button type="button" onClick={onRebuy} className="btn-western btn-raise px-3 py-1">
-            Докупить {formatChips(view.buyIn)}
-          </button>
+        {view.viewer.isAdmin && (
+          <Link href="/admin" className="btn-preset rounded px-3 py-1">
+            Админка
+          </Link>
         )}
-        {me && !me.canRebuy && (
+        {me && (
           <button type="button" onClick={() => onSitOut(!me.sittingOut)} className="btn-preset rounded px-3 py-1">
             {me.sittingOut ? "Вернуться в игру" : "Пропустить раздачи"}
           </button>

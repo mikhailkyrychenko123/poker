@@ -7,17 +7,16 @@ import {
   startHand,
   timeoutAction,
 } from "@poker/engine";
-import { type AvatarLook, type LogEntry, MAX_CHAT_LENGTH, MAX_NAME_LENGTH, type SitRequest, type Weapon, WEAPONS } from "@poker/protocol";
-import { avatarFor } from "./avatar";
+import { type LogEntry, MAX_CHAT_LENGTH, type SitRequest, type TableSettingsInput, WEAPONS } from "@poker/protocol";
+import type { Db, GameMember } from "./db";
 import { describeEvent, describeShowdown } from "./log";
 
 export type TableSettings = {
   name: string;
+  seats: number;
   smallBlind: number;
   bigBlind: number;
   ante: number;
-  seats: number;
-  buyIn: number;
   turnTimeMs: number;
   /** Pause before the first hand once enough players sit down. */
   startDelayMs: number;
@@ -27,18 +26,19 @@ export type TableSettings = {
   disconnectGraceMs: number | null;
 };
 
+/** Why a seated player isn't being dealt in; decides when they come back on their own. */
+type AwayReason = "manual" | "timeout" | "offline" | "broke";
+
 export type SeatedPlayer = {
-  playerId: string;
-  name: string;
-  weapon: Weapon;
-  avatar: AvatarLook;
-  /** Chips behind while not in a hand; during a hand the engine's stack is authoritative. */
-  stack: number;
+  userId: string;
   sittingOut: boolean;
+  awayReason: AwayReason | null;
   connected: boolean;
   /** Stood up during a hand: leaves when it ends, auto-folds meanwhile. */
   leaving: boolean;
 };
+
+export type Game = { id: number; startedAt: number; members: Map<string, GameMember> };
 
 /** A user-facing error (shown to the player as is). */
 export class TableError extends Error {
@@ -47,19 +47,25 @@ export class TableError extends Error {
 
 const LOG_LIMIT = 100;
 const CHAT_INTERVAL_MS = 500;
+const MAX_CHIPS = 1_000_000_000;
 
 /**
- * One poker table: seats, the current hand, timers and the hand history.
- * Calls `onChange` whenever anything visible changes.
+ * The poker table: seats, the current hand, timers, the big game with each
+ * player's chips, and the hand history. Chips are saved to the database at
+ * hand boundaries. Calls `onChange` whenever anything visible changes.
  */
 export class Table {
   readonly seats: (SeatedPlayer | null)[];
+  game: Game | null = null;
   hand: HandState | null = null;
   handNumber = 0;
   log: LogEntry[] = [];
   turnStartedAt = 0;
 
   private dealerSeat: number | null = null;
+  /** Dealer the admin picked for the next hand. */
+  private forcedDealer: number | null = null;
+  private handStartedAt = 0;
   private loggedEvents = 0;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
@@ -68,10 +74,34 @@ export class Table {
 
   constructor(
     readonly settings: TableSettings,
+    private readonly db: Db,
     private readonly onChange: () => void,
     readonly now: () => number = Date.now,
   ) {
     this.seats = Array.from({ length: settings.seats }, () => null);
+    this.restore();
+  }
+
+  /** Picks up where the server left off: settings, the big game, chips and seats. */
+  private restore() {
+    const saved = this.db.tableSettings();
+    if (saved) this.applySettings(saved);
+    const meta = this.db.tableMeta();
+    this.handNumber = meta.handNumber;
+    this.dealerSeat = meta.dealerSeat;
+
+    const game = this.db.activeGame();
+    if (!game) return;
+    this.loadGame(game.id, game.startedAt);
+    for (const m of this.game!.members.values()) {
+      if (m.seat === null || m.seat >= this.seats.length) continue;
+      // Everyone starts offline; they're dealt in again as soon as they reconnect.
+      this.seats[m.seat] = { userId: m.userId, sittingOut: true, awayReason: "offline", connected: false, leaving: false };
+    }
+  }
+
+  private loadGame(id: number, startedAt: number) {
+    this.game = { id, startedAt, members: new Map(this.db.members(id).map((m) => [m.userId, m])) };
   }
 
   get isHandRunning() {
@@ -82,9 +112,13 @@ export class Table {
     return this.nextHandTimer !== null;
   }
 
-  seatOf(playerId: string | null): number | null {
-    if (!playerId) return null;
-    const index = this.seats.findIndex((s) => s?.playerId === playerId);
+  member(userId: string): GameMember | null {
+    return this.game?.members.get(userId) ?? null;
+  }
+
+  seatOf(userId: string | null): number | null {
+    if (!userId) return null;
+    const index = this.seats.findIndex((s) => s?.userId === userId);
     return index === -1 ? null : index;
   }
 
@@ -93,110 +127,231 @@ export class Table {
     return this.isHandRunning && this.hand!.players.some((p) => p.seat === seat);
   }
 
-  sit(playerId: string, request: SitRequest) {
+  nameAt(seat: number) {
+    const player = this.seats[seat];
+    return (player && this.member(player.userId)?.name) ?? `Место ${seat + 1}`;
+  }
+
+  /** Dealer of the next hand, if one could start now. */
+  get upcomingDealer(): number | null {
+    const ready = this.readySeats();
+    if (ready.length < 2) return null;
+    if (this.forcedDealer !== null && ready.includes(this.forcedDealer)) return this.forcedDealer;
+    return nextDealerSeat(this.dealerSeat, ready);
+  }
+
+  // ---------- player commands ----------
+
+  sit(userId: string, request: SitRequest) {
     if (!request || typeof request !== "object") throw new TableError("Некорректный запрос");
-    const { seat, name, weapon } = request;
+    const { seat, weapon } = request;
+    if (!this.game) throw new TableError("Большая игра ещё не начата");
+    const member = this.member(userId);
+    if (!member) throw new TableError("Вас нет в этой игре — попросите админа добавить");
     if (!Number.isInteger(seat) || seat < 0 || seat >= this.seats.length) throw new TableError("Нет такого места");
-    if (this.seatOf(playerId) !== null) throw new TableError("Вы уже за столом");
+    if (this.seatOf(userId) !== null) throw new TableError("Вы уже за столом");
     if (this.seats[seat] || this.inHand(seat)) throw new TableError("Место занято");
     if (!WEAPONS.includes(weapon)) throw new TableError("Выберите оружие");
-    const cleanName = sanitize(name, MAX_NAME_LENGTH);
-    if (!cleanName) throw new TableError("Введите имя");
-    if (this.seats.some((s) => s?.name.toLowerCase() === cleanName.toLowerCase())) {
-      throw new TableError("Такое имя уже за столом");
-    }
 
-    this.seats[seat] = {
-      playerId,
-      name: cleanName,
-      weapon,
-      avatar: avatarFor(playerId),
-      stack: this.settings.buyIn,
-      sittingOut: false,
-      connected: true,
-      leaving: false,
-    };
-    this.addLog({ kind: "system", text: `${cleanName} садится за стол` });
+    const broke = member.chips === 0;
+    this.seats[seat] = { userId, sittingOut: broke, awayReason: broke ? "broke" : null, connected: true, leaving: false };
+    member.weapon = weapon;
+    member.seat = seat;
+    this.db.setWeapon(userId, weapon);
+    this.saveMember(member);
+    this.addLog({ kind: "system", text: `${member.name} садится за стол` });
     this.scheduleNextHand(this.settings.startDelayMs);
     this.onChange();
   }
 
-  standUp(playerId: string) {
-    const seat = this.requireSeat(playerId);
+  standUp(userId: string) {
+    const seat = this.requireSeat(userId);
     const player = this.seats[seat]!;
     if (this.inHand(seat)) {
       player.leaving = true;
       player.sittingOut = true;
-      this.addLog({ kind: "system", text: `${player.name} встаёт после раздачи` });
+      this.addLog({ kind: "system", text: `${this.nameAt(seat)} встаёт после раздачи` });
       this.autoPlay();
     } else {
-      this.seats[seat] = null;
-      this.addLog({ kind: "system", text: `${player.name} встаёт из-за стола` });
+      this.removeFromSeat(seat);
     }
     this.onChange();
   }
 
-  setSittingOut(playerId: string, value: boolean) {
-    const seat = this.requireSeat(playerId);
+  setSittingOut(userId: string, value: boolean) {
+    const seat = this.requireSeat(userId);
     const player = this.seats[seat]!;
-    if (!value && this.chipsOf(seat) === 0) throw new TableError("Сначала докупите фишки");
+    if (!value && this.member(userId)!.chips === 0 && !this.inHand(seat)) {
+      throw new TableError("У вас нет фишек — попросите админа");
+    }
     if (player.leaving) throw new TableError("Вы уже встаёте из-за стола");
     player.sittingOut = value;
+    player.awayReason = value ? "manual" : null;
     if (value) this.autoPlay();
     else this.scheduleNextHand(this.settings.startDelayMs);
     this.onChange();
   }
 
-  rebuy(playerId: string) {
-    const seat = this.requireSeat(playerId);
-    const player = this.seats[seat]!;
-    if (this.inHand(seat) || player.stack > 0) throw new TableError("Докупиться можно только когда фишки закончились");
-    player.stack = this.settings.buyIn;
-    player.sittingOut = false;
-    this.addLog({ kind: "system", text: `${player.name} докупает ${this.settings.buyIn} фишек` });
-    this.scheduleNextHand(this.settings.startDelayMs);
-    this.onChange();
-  }
-
-  setConnected(playerId: string, connected: boolean) {
-    const seat = this.seatOf(playerId);
+  setConnected(userId: string, connected: boolean) {
+    const seat = this.seatOf(userId);
     if (seat === null) return;
-    this.seats[seat]!.connected = connected;
+    const player = this.seats[seat]!;
+    player.connected = connected;
+    if (connected && player.awayReason === "offline") {
+      player.sittingOut = false;
+      player.awayReason = null;
+      this.scheduleNextHand(this.settings.startDelayMs);
+    }
 
-    // A player who stays offline gives up the seat, so ghosts don't block the table.
-    clearTimeout(this.disconnectTimers.get(playerId));
-    this.disconnectTimers.delete(playerId);
+    // A player who stays offline gives up the seat (unless the grace is unlimited).
+    clearTimeout(this.disconnectTimers.get(userId));
+    this.disconnectTimers.delete(userId);
     if (!connected && this.settings.disconnectGraceMs !== null) {
       const timer = setTimeout(() => {
-        this.disconnectTimers.delete(playerId);
-        const current = this.seatOf(playerId);
-        const player = current === null ? null : this.seats[current]!;
-        if (!player || player.connected || player.leaving) return;
-        this.addLog({ kind: "system", text: `${player.name}: нет связи` });
-        this.standUp(playerId);
+        this.disconnectTimers.delete(userId);
+        const current = this.seatOf(userId);
+        const p = current === null ? null : this.seats[current]!;
+        if (!p || p.connected || p.leaving) return;
+        this.addLog({ kind: "system", text: `${this.nameAt(current!)}: нет связи` });
+        this.standUp(userId);
       }, this.settings.disconnectGraceMs);
-      this.disconnectTimers.set(playerId, timer);
+      this.disconnectTimers.set(userId, timer);
     }
     this.onChange();
   }
 
-  act(playerId: string, action: PlayerAction) {
-    const seat = this.requireSeat(playerId);
+  act(userId: string, action: PlayerAction) {
+    const seat = this.requireSeat(userId);
     if (!isPlayerAction(action)) throw new TableError("Неизвестное действие");
     if (!this.isHandRunning) throw new TableError("Раздача не идёт");
     if (this.hand!.toAct !== seat) throw new TableError("Сейчас не ваш ход");
     this.apply(seat, action);
   }
 
-  chat(playerId: string, text: string) {
-    const seat = this.requireSeat(playerId);
+  chat(userId: string, text: string) {
+    const seat = this.requireSeat(userId);
     const clean = sanitize(text, MAX_CHAT_LENGTH);
     if (!clean) return;
     const now = this.now();
-    if (now - (this.lastChatAt.get(playerId) ?? 0) < CHAT_INTERVAL_MS) throw new TableError("Не так быстро");
-    this.lastChatAt.set(playerId, now);
-    this.addLog({ kind: "chat", author: this.seats[seat]!.name, text: clean });
+    if (now - (this.lastChatAt.get(userId) ?? 0) < CHAT_INTERVAL_MS) throw new TableError("Не так быстро");
+    this.lastChatAt.set(userId, now);
+    this.addLog({ kind: "chat", author: this.nameAt(seat), text: clean });
     this.onChange();
+  }
+
+  // ---------- admin commands ----------
+
+  updateSettings(input: TableSettingsInput) {
+    const { smallBlind, bigBlind, ante, turnTimeSec } = input ?? ({} as TableSettingsInput);
+    if (!isInt(smallBlind, 1, MAX_CHIPS) || !isInt(bigBlind, smallBlind, MAX_CHIPS)) {
+      throw new TableError("Блайнды: целые числа, малый ≥ 1, большой ≥ малого");
+    }
+    if (!isInt(ante, 0, bigBlind)) throw new TableError("Анте: от 0 до большого блайнда");
+    if (!isInt(turnTimeSec, 10, 3600)) throw new TableError("Время на ход: от 10 секунд до часа");
+    this.applySettings(input);
+    this.db.saveTableSettings({ smallBlind, bigBlind, ante, turnTimeSec });
+    const suffix = this.isHandRunning ? " (со следующей раздачи)" : "";
+    this.addLog({ kind: "system", text: `Админ: блайнды ${smallBlind}/${bigBlind}${ante ? `, анте ${ante}` : ""}${suffix}` });
+    this.onChange();
+  }
+
+  startGame(players: { userId: string; chips: number }[]) {
+    if (this.game) throw new TableError("Большая игра уже идёт — сначала завершите её");
+    if (!Array.isArray(players) || players.length === 0) throw new TableError("Выберите хотя бы одного игрока");
+    const ids = new Set<string>();
+    for (const p of players) {
+      if (!p || typeof p.userId !== "string" || !this.db.user(p.userId)) throw new TableError("Нет такого игрока");
+      if (ids.has(p.userId)) throw new TableError("Игрок указан дважды");
+      if (!isInt(p.chips, 0, MAX_CHIPS)) throw new TableError("Фишки — целое число от 0");
+      ids.add(p.userId);
+    }
+    const now = this.now();
+    const id = this.db.startGame(players, now);
+    this.loadGame(id, now);
+    this.forcedDealer = null;
+    this.addLog({ kind: "street", text: "Началась большая игра!" });
+    this.onChange();
+  }
+
+  endGame() {
+    const game = this.requireGame();
+    this.abortHand();
+    this.cancelNextHand();
+    for (let seat = 0; seat < this.seats.length; seat++) this.seats[seat] = null;
+    for (const m of game.members.values()) {
+      m.seat = null;
+      this.saveMember(m);
+    }
+    this.db.endGame(game.id, this.now());
+    this.game = null;
+    this.addLog({ kind: "street", text: "Большая игра завершена" });
+    this.onChange();
+  }
+
+  addPlayer(userId: string, chips: number) {
+    const game = this.requireGame();
+    const user = typeof userId === "string" ? this.db.user(userId) : null;
+    if (!user) throw new TableError("Нет такого игрока");
+    if (game.members.has(userId)) throw new TableError("Игрок уже в игре");
+    if (!isInt(chips, 0, MAX_CHIPS)) throw new TableError("Фишки — целое число от 0");
+    this.db.addMember(game.id, userId, chips);
+    this.loadGame(game.id, game.startedAt);
+    this.addLog({ kind: "system", text: `${user.name} присоединяется к игре с ${chips} фишками` });
+    this.onChange();
+  }
+
+  setChips(userId: string, chips: number) {
+    this.requireGame();
+    const member = this.member(userId);
+    if (!member) throw new TableError("Игрок не в игре");
+    if (!isInt(chips, 0, MAX_CHIPS)) throw new TableError("Фишки — целое число от 0");
+    const seat = this.seatOf(userId);
+    if (seat !== null && this.inHand(seat)) {
+      throw new TableError("Игрок сейчас в раздаче — дождитесь её конца или сбросьте раздачу");
+    }
+    member.addedChips += chips - member.chips;
+    member.chips = chips;
+    this.saveMember(member);
+    const player = seat === null ? null : this.seats[seat]!;
+    if (player && chips > 0 && player.awayReason === "broke") {
+      player.sittingOut = false;
+      player.awayReason = null;
+      this.scheduleNextHand(this.settings.startDelayMs);
+    }
+    if (player && chips === 0) {
+      player.sittingOut = true;
+      player.awayReason = "broke";
+    }
+    this.addLog({ kind: "system", text: `Админ: у ${member.name} теперь ${chips} фишек` });
+    this.onChange();
+  }
+
+  /**
+   * Aborts the running hand and gives every chip bet in it back, then deals a
+   * fresh hand with the chosen dealer (null = the next one in turn).
+   */
+  resetHand(dealerSeat: number | null) {
+    this.requireGame();
+    if (dealerSeat !== null && (!Number.isInteger(dealerSeat) || !this.seats[dealerSeat])) {
+      throw new TableError("Дилером может быть только занятое место");
+    }
+    const wasRunning = this.isHandRunning;
+    this.abortHand();
+    this.forcedDealer = dealerSeat;
+    this.cancelNextHand();
+    this.addLog({
+      kind: "street",
+      text: `${wasRunning ? "Админ сбросил раздачу — ставки возвращены. " : ""}Дилер: ${
+        dealerSeat === null ? "по очереди" : this.nameAt(dealerSeat)
+      }`,
+    });
+    this.scheduleNextHand(this.settings.startDelayMs);
+    this.onChange();
+  }
+
+  kick(userId: string) {
+    if (this.seatOf(userId) === null) throw new TableError("Игрок не за столом");
+    this.standUp(userId);
   }
 
   /** Stops timers (tests, shutdown). */
@@ -204,8 +359,7 @@ export class Table {
     this.clearTurnTimer();
     for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
     this.disconnectTimers.clear();
-    if (this.nextHandTimer) clearTimeout(this.nextHandTimer);
-    this.nextHandTimer = null;
+    this.cancelNextHand();
   }
 
   // ---------- hand flow ----------
@@ -249,57 +403,100 @@ export class Table {
     const seat = this.hand!.toAct!;
     const action = timeoutAction(this.hand!);
     const player = this.seats[seat]!;
-    this.addLog({ kind: "system", text: `${player.name} не успевает походить` });
+    this.addLog({ kind: "system", text: `${this.nameAt(seat)} не успевает походить` });
     // Folding on time means the player is away: skip their hands until they come back.
-    if (action.type === "fold") player.sittingOut = true;
+    if (action.type === "fold") {
+      player.sittingOut = true;
+      player.awayReason = "timeout";
+    }
     this.apply(seat, action);
   }
 
   private finishHand() {
-    for (const p of this.hand!.players) {
-      const player = this.seats[p.seat];
-      if (player?.playerId === p.id) player.stack = p.stack;
+    const hand = this.hand!;
+    for (const p of hand.players) {
+      const member = this.member(p.id);
+      if (member) member.chips = p.stack;
     }
+    this.db.transaction(() => {
+      for (const p of hand.players) {
+        const member = this.member(p.id);
+        if (member) this.saveMember(member);
+      }
+      this.recordHand(false);
+    });
     this.seats.forEach((player, seat) => {
       if (!player) return;
       if (player.leaving) {
-        this.seats[seat] = null;
-        this.addLog({ kind: "system", text: `${player.name} встаёт из-за стола` });
+        this.removeFromSeat(seat);
         return;
       }
-      if (player.stack === 0) player.sittingOut = true;
-      if (!player.connected) player.sittingOut = true;
+      if (this.member(player.userId)!.chips === 0) {
+        player.sittingOut = true;
+        player.awayReason = "broke";
+      } else if (!player.connected) {
+        player.sittingOut = true;
+        player.awayReason = "offline";
+      }
     });
     this.scheduleNextHand(this.settings.nextHandDelayMs);
     this.onChange();
   }
 
+  /**
+   * Drops the current hand. Chips were never written back during it, so every
+   * player simply keeps what they had before the hand started.
+   */
+  private abortHand() {
+    this.clearTurnTimer();
+    if (!this.hand) return;
+    if (!this.hand.isComplete) this.recordHand(true);
+    this.hand = null;
+    this.seats.forEach((player, seat) => {
+      if (player?.leaving) this.removeFromSeat(seat);
+    });
+  }
+
   private scheduleNextHand(delayMs: number) {
-    if (this.isHandRunning || this.nextHandTimer || this.readySeats().length < 2) return;
+    if (!this.game || this.isHandRunning || this.nextHandTimer || this.readySeats().length < 2) return;
     this.nextHandTimer = setTimeout(() => this.startNextHand(), delayMs);
+  }
+
+  private cancelNextHand() {
+    if (this.nextHandTimer) clearTimeout(this.nextHandTimer);
+    this.nextHandTimer = null;
   }
 
   private startNextHand() {
     this.nextHandTimer = null;
-    const ready = this.readySeats();
-    if (ready.length < 2) {
+    const dealer = this.upcomingDealer;
+    if (dealer === null) {
       this.onChange();
       return;
     }
-    this.dealerSeat = nextDealerSeat(this.dealerSeat, ready);
+    const ready = this.readySeats();
+    this.dealerSeat = dealer;
+    this.forcedDealer = null;
     this.handNumber++;
+    this.handStartedAt = this.now();
     this.loggedEvents = 0;
+    this.db.saveTableMeta({ handNumber: this.handNumber, dealerSeat: this.dealerSeat });
     const { smallBlind, bigBlind, ante } = this.settings;
     this.hand = startHand({
       config: { smallBlind, bigBlind, ante },
-      dealerSeat: this.dealerSeat,
-      players: ready.map((seat) => ({ seat, id: this.seats[seat]!.playerId, stack: this.seats[seat]!.stack })),
+      dealerSeat: dealer,
+      players: ready.map((seat) => {
+        const { userId } = this.seats[seat]!;
+        return { seat, id: userId, stack: this.member(userId)!.chips };
+      }),
     });
     this.afterHandChange();
   }
 
   private readySeats() {
-    return this.seats.flatMap((p, seat) => (p && !p.sittingOut && !p.leaving && p.stack > 0 ? [seat] : []));
+    return this.seats.flatMap((p, seat) =>
+      p && !p.sittingOut && !p.leaving && (this.member(p.userId)?.chips ?? 0) > 0 ? [seat] : [],
+    );
   }
 
   private clearTurnTimer() {
@@ -309,10 +506,42 @@ export class Table {
 
   // ---------- helpers ----------
 
+  private applySettings({ smallBlind, bigBlind, ante, turnTimeSec }: TableSettingsInput) {
+    Object.assign(this.settings, { smallBlind, bigBlind, ante, turnTimeMs: turnTimeSec * 1000 });
+  }
+
+  private removeFromSeat(seat: number) {
+    const player = this.seats[seat]!;
+    this.addLog({ kind: "system", text: `${this.nameAt(seat)} встаёт из-за стола` });
+    this.seats[seat] = null;
+    const member = this.member(player.userId);
+    if (member) {
+      member.seat = null;
+      this.saveMember(member);
+    }
+  }
+
+  private saveMember(member: GameMember) {
+    if (this.game) this.db.saveMember(this.game.id, member);
+  }
+
+  private recordHand(aborted: boolean) {
+    if (!this.game || !this.hand) return;
+    this.db.recordHand({
+      gameId: this.game.id,
+      number: this.handNumber,
+      dealerSeat: this.hand.dealerSeat,
+      startedAt: this.handStartedAt,
+      endedAt: this.now(),
+      aborted,
+      state: this.hand,
+    });
+  }
+
   private flushLog() {
     const events = this.hand!.events;
-    const nameOf = (seat: number) => this.seats[seat]?.name ?? `Место ${seat + 1}`;
-    const blinds = `${this.settings.smallBlind}/${this.settings.bigBlind}`;
+    const nameOf = (seat: number) => this.nameAt(seat);
+    const blinds = `${this.hand!.config.smallBlind}/${this.hand!.config.bigBlind}`;
     for (const event of events.slice(this.loggedEvents)) {
       const entry = describeEvent(event, nameOf, this.handNumber, blinds);
       if (entry) this.addLog(entry);
@@ -326,17 +555,20 @@ export class Table {
     if (this.log.length > LOG_LIMIT) this.log.splice(0, this.log.length - LOG_LIMIT);
   }
 
-  private chipsOf(seat: number) {
-    const inHand = this.isHandRunning ? this.hand!.players.find((p) => p.seat === seat) : undefined;
-    return inHand ? inHand.stack : this.seats[seat]!.stack;
-  }
-
-  private requireSeat(playerId: string) {
-    const seat = this.seatOf(playerId);
+  private requireSeat(userId: string) {
+    const seat = this.seatOf(userId);
     if (seat === null) throw new TableError("Вы не за столом");
     return seat;
   }
+
+  private requireGame() {
+    if (!this.game) throw new TableError("Большая игра не идёт");
+    return this.game;
+  }
 }
+
+const isInt = (n: unknown, min: number, max: number): n is number =>
+  typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
 
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object") return false;
@@ -346,7 +578,7 @@ function isPlayerAction(value: unknown): value is PlayerAction {
 }
 
 /** Trims, collapses whitespace and drops control characters. */
-function sanitize(text: unknown, maxLength: number) {
+export function sanitize(text: unknown, maxLength: number) {
   if (typeof text !== "string") return "";
   return text
     .replace(/[\u0000-\u001f\u007f]/g, "")

@@ -1,20 +1,25 @@
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { GAME_SERVER_PORT } from "@poker/protocol";
 import { startGameServer } from "./server";
 
 const port = Number(process.env.PORT ?? GAME_SERVER_PORT);
 const corsOrigins = process.env.WEB_ORIGIN?.split(",").map((o) => o.trim());
+// <repo>/data by default; kept out of git.
+const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data/", import.meta.url));
+mkdirSync(dataDir, { recursive: true });
 
-// One table for now; the admin panel (stage 4) will manage tables and blinds.
 const server = await startGameServer({
   port,
   corsOrigins,
+  dbPath: `${dataDir}/poker.db`,
+  // Defaults for a fresh database; the admin panel overrides blinds, ante and turn time.
   settings: {
     name: "Покер по Теремковски",
+    seats: 6,
     smallBlind: 10,
     bigBlind: 20,
     ante: 0,
-    seats: 6,
-    buyIn: 2000,
     turnTimeMs: 10 * 60_000,
     startDelayMs: 3_000,
     nextHandDelayMs: 5_000,
@@ -23,4 +28,4 @@ const server = await startGameServer({
   },
 });
 
-console.log(`Game server listening on port ${server.port}`);
+console.log(`Game server listening on port ${server.port}, data in ${dataDir}`);

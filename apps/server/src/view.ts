@@ -1,5 +1,7 @@
-import { type Card, type HandEvent, type HandState, getLegalActions } from "@poker/engine";
-import type { ActionType, PlayerView, SeatView, TableView } from "@poker/protocol";
+import { type HandEvent, type HandState, getLegalActions } from "@poker/engine";
+import type { ActionType, AdminState, GameResult, PlayerView, SeatView, TableView } from "@poker/protocol";
+import { avatarFor } from "./avatar";
+import type { Db, UserRow } from "./db";
 import type { Table } from "./table";
 
 const VISIBLE_LOG = 60;
@@ -8,9 +10,9 @@ const VISIBLE_LOG = 60;
  * What one viewer is allowed to see. Other players' hole cards are only
  * included after they were shown at showdown — never before.
  */
-export function buildView(table: Table, viewerId: string | null): TableView {
+export function buildView(table: Table, viewer: UserRow, lastResults: GameResult[] | null): TableView {
   const { settings, hand } = table;
-  const heroSeat = table.seatOf(viewerId);
+  const heroSeat = table.seatOf(viewer.id);
   const running = table.isHandRunning;
   const complete = !!hand?.isComplete;
 
@@ -21,8 +23,9 @@ export function buildView(table: Table, viewerId: string | null): TableView {
   const lastActions = running ? lastActionsOnStreet(hand!) : new Map();
 
   const seats: SeatView[] = table.seats.map((player, index) => {
-    if (!player) return { index, player: null };
-    const inHand = hand?.players.find((p) => p.seat === index && p.id === player.playerId);
+    const member = player && table.member(player.userId);
+    if (!player || !member) return { index, player: null };
+    const inHand = hand?.players.find((p) => p.seat === index && p.id === player.userId);
 
     let cards: PlayerView["cards"] = null;
     if (inHand && !inHand.folded) {
@@ -31,11 +34,11 @@ export function buildView(table: Table, viewerId: string | null): TableView {
     }
 
     const view: PlayerView = {
-      id: player.playerId,
-      name: player.name,
-      avatar: player.avatar,
-      weapon: player.weapon,
-      stack: inHand ? inHand.stack : player.stack,
+      id: player.userId,
+      name: member.name,
+      avatar: avatarFor(player.userId),
+      weapon: member.weapon,
+      stack: inHand ? inHand.stack : member.chips,
       bet: inHand && running ? inHand.streetBet : 0,
       status:
         inHand?.folded && running
@@ -60,13 +63,13 @@ export function buildView(table: Table, viewerId: string | null): TableView {
   const legal = running && hand!.toAct === heroSeat ? getLegalActions(hand!) : null;
   const mainWinner = complete ? hand!.awards.find((a) => a.potIndex === 0)?.seat : undefined;
   const heroPlayer = heroSeat === null ? null : table.seats[heroSeat]!;
+  const member = table.member(viewer.id);
 
   return {
     tableName: settings.name,
     smallBlind: settings.smallBlind,
     bigBlind: settings.bigBlind,
     ante: settings.ante,
-    buyIn: settings.buyIn,
     handNumber: table.handNumber,
     status: running ? "playing" : table.isNextHandScheduled ? "handOver" : "waiting",
     street: complete && showdown ? "showdown" : (hand?.street ?? "preflop"),
@@ -85,12 +88,56 @@ export function buildView(table: Table, viewerId: string | null): TableView {
       minRaiseTo: legal.canRaise ? legal.minRaiseTo : null,
       maxRaiseTo: legal.canRaise ? legal.maxRaiseTo : null,
     },
-    ...(mainWinner !== undefined && shown.has(mainWinner) ? { winningCards: shown.get(mainWinner)!.best as Card[] } : {}),
+    ...(mainWinner !== undefined && shown.has(mainWinner) ? { winningCards: shown.get(mainWinner)!.best } : {}),
     log: table.log.slice(-VISIBLE_LOG),
-    me: heroPlayer && {
-      sittingOut: heroPlayer.sittingOut,
-      canRebuy: heroPlayer.stack === 0 && !table.inHand(heroSeat!),
+    gameActive: !!table.game,
+    viewer: {
+      userId: viewer.id,
+      name: viewer.name,
+      isAdmin: viewer.isAdmin,
+      inGame: !!member,
+      chips: member?.chips ?? null,
+      weapon: member?.weapon ?? viewer.weapon,
     },
+    me: heroPlayer && { sittingOut: heroPlayer.sittingOut },
+    lastResults: table.game ? null : lastResults,
+  };
+}
+
+/** Everything the admin panel shows. */
+export function buildAdminState(table: Table, db: Db, connectedUsers: Set<string>): AdminState {
+  const { settings } = table;
+  const inHand = new Set(table.isHandRunning ? table.hand!.players.map((p) => p.id) : []);
+  return {
+    settings: {
+      smallBlind: settings.smallBlind,
+      bigBlind: settings.bigBlind,
+      ante: settings.ante,
+      turnTimeSec: Math.round(settings.turnTimeMs / 1000),
+    },
+    game: table.game && {
+      startedAt: table.game.startedAt,
+      players: [...table.game.members.values()].map((m) => ({
+        userId: m.userId,
+        name: m.name,
+        startingChips: m.startingChips,
+        addedChips: m.addedChips,
+        chips: m.chips,
+        seat: table.seatOf(m.userId),
+        connected: connectedUsers.has(m.userId),
+        inHand: inHand.has(m.userId),
+      })),
+    },
+    lastResults: db.lastResults(),
+    hand: {
+      running: table.isHandRunning,
+      number: table.handNumber,
+      dealerSeat: table.hand?.dealerSeat ?? null,
+      nextDealerSeat: table.upcomingDealer,
+    },
+    seats: table.seats.flatMap((p, seat) => (p ? [{ seat, userId: p.userId, name: table.nameAt(seat) }] : [])),
+    users: db.users().map((u) => ({ id: u.id, name: u.name, isAdmin: u.isAdmin, createdAt: u.createdAt })),
+    invites: db.openInvites(),
   };
 }
 
