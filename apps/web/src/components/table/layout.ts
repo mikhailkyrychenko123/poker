@@ -37,6 +37,6 @@ export const SEAT_LAYOUT: SeatLayout[] = [
   { seat: { x: 1044, y: 560 }, bet: { x: 900, y: 478 }, dealer: { x: 852, y: 524 }, props: railPoint(14), propsMirrored: false },
 ];
 
-/** Rotates the table so the hero always sits at the bottom. */
-export const screenPosition = (seatIndex: number, heroSeat: number) =>
-  (seatIndex - heroSeat + SEAT_LAYOUT.length) % SEAT_LAYOUT.length;
+/** Rotates the table so the hero always sits at the bottom (spectators see seat 0 there). */
+export const screenPosition = (seatIndex: number, heroSeat: number | null) =>
+  (seatIndex - (heroSeat ?? 0) + SEAT_LAYOUT.length) % SEAT_LAYOUT.length;

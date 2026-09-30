@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { LogEntry } from "@/lib/table-view";
+import type { LogEntry } from "@poker/protocol";
 
 const ENTRY_CLASS: Record<LogEntry["kind"], string> = {
   street: "mt-1 font-bold text-[#f0c65a]",

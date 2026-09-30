@@ -10,6 +10,14 @@ export type Card = `${Rank}${Suit}`;
 export const rankOf = (card: Card) => card[0] as Rank;
 export const suitOf = (card: Card) => card[1] as Suit;
 
+export const rankText = (rank: Rank) => (rank === "T" ? "10" : rank);
+
+// U+FE0E keeps the symbols from turning into emoji.
+const SUIT_SYMBOL: Record<Suit, string> = { s: "♠︎", h: "♥︎", d: "♦︎", c: "♣︎" };
+
+/** "Td" → "10♦". */
+export const cardText = (card: Card) => `${rankText(rankOf(card))}${SUIT_SYMBOL[suitOf(card)]}`;
+
 /** 2 → 2 … T → 10, J → 11, Q → 12, K → 13, A → 14. */
 export const rankValue = (rank: Rank) => RANKS.indexOf(rank) + 2;
 

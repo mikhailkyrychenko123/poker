@@ -1,7 +1,9 @@
-import type { CSSProperties } from "react";
+"use client";
+
+import { type CSSProperties, useState } from "react";
 import type { Card } from "@poker/engine";
 import { formatChips } from "@/lib/format";
-import type { ActionType, PlayerView } from "@/lib/table-view";
+import type { ActionType, PlayerView } from "@poker/protocol";
 import { Avatar } from "./Avatar";
 import type { Point } from "./layout";
 import { PlayingCard } from "./PlayingCard";
@@ -30,6 +32,8 @@ type SeatProps = {
   isHero: boolean;
   isActive: boolean;
   turnTimeMs: number;
+  /** How much of the turn had passed when the server sent this state. */
+  turnElapsedMs: number;
   /** Changes whenever a new turn starts, restarting the timer bar. */
   turnKey: string;
   /** Changes on every new hand, replaying the deal animation. */
@@ -39,10 +43,27 @@ type SeatProps = {
   winningCards?: Card[];
 };
 
-export function Seat({ player, pos, isHero, isActive, turnTimeMs, turnKey, dealKey, dealFrom, winningCards }: SeatProps) {
+export function Seat({
+  player,
+  pos,
+  isHero,
+  isActive,
+  turnTimeMs,
+  turnElapsedMs,
+  turnKey,
+  dealKey,
+  dealFrom,
+  winningCards,
+}: SeatProps) {
   const folded = player.status === "folded";
   const stackText =
-    player.status === "allin" ? "Ва-банк" : player.status === "sittingOut" ? "Отошёл" : formatChips(player.stack);
+    player.status === "allin"
+      ? "Ва-банк"
+      : player.status === "sittingOut"
+        ? player.stack === 0
+          ? "Нет фишек"
+          : "Отошёл"
+        : formatChips(player.stack);
 
   return (
     <div
@@ -51,6 +72,14 @@ export function Seat({ player, pos, isHero, isActive, turnTimeMs, turnKey, dealK
     >
       <div className={`relative size-[76px] transition-[filter,opacity] ${folded ? "opacity-50 grayscale" : ""}`}>
         <Avatar look={player.avatar} />
+        {!player.connected && (
+          <span
+            className="absolute right-0 top-0 grid size-[22px] place-items-center rounded-full border-2 border-[#1a0c05] bg-red-700 text-[12px] font-bold text-white"
+            title="Нет связи"
+          >
+            !
+          </span>
+        )}
       </div>
 
       {player.cards && (
@@ -79,7 +108,7 @@ export function Seat({ player, pos, isHero, isActive, turnTimeMs, turnKey, dealK
 
         {isActive && (
           <div className="absolute inset-x-1 bottom-0.5 h-[3px] overflow-hidden rounded-full bg-black/50">
-            <div key={turnKey} className="turn-timer h-full" style={{ animationDuration: `${turnTimeMs}ms` }} />
+            <TurnTimer key={turnKey} durationMs={turnTimeMs} elapsedMs={turnElapsedMs} />
           </div>
         )}
 
@@ -150,12 +179,38 @@ function HoleCards({
   );
 }
 
-export function EmptySeat({ pos }: { pos: Point }) {
+/**
+ * Timer bar that continues from where the server's clock was. The starting
+ * offset is captured once per turn (the component is keyed by turn), so later
+ * state updates don't make the bar jump.
+ */
+function TurnTimer({ durationMs, elapsedMs }: { durationMs: number; elapsedMs: number }) {
+  const [initialElapsed] = useState(elapsedMs);
   return (
     <div
-      className="absolute z-30 grid h-[54px] w-[150px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border-2 border-dashed border-cream/25 bg-black/35 text-sm text-cream/55"
-      style={{ left: pos.x, top: pos.y }}
-    >
+      className="turn-timer h-full"
+      style={{ animationDuration: `${durationMs}ms`, animationDelay: `-${initialElapsed}ms` }}
+    />
+  );
+}
+
+export function EmptySeat({ pos, onSit }: { pos: Point; onSit?: () => void }) {
+  const className =
+    "absolute z-30 grid h-[54px] w-[150px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border-2 border-dashed text-sm";
+  if (onSit) {
+    return (
+      <button
+        type="button"
+        onClick={onSit}
+        className={`${className} border-brass/60 bg-black/45 font-bold text-[#f0c65a] transition hover:border-brass hover:bg-black/60`}
+        style={{ left: pos.x, top: pos.y }}
+      >
+        Сесть сюда
+      </button>
+    );
+  }
+  return (
+    <div className={`${className} border-cream/25 bg-black/35 text-cream/55`} style={{ left: pos.x, top: pos.y }}>
       Свободное место
     </div>
   );

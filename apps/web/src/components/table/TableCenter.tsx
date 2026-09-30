@@ -1,4 +1,5 @@
 import type { Card } from "@poker/engine";
+import type { ReactNode } from "react";
 import { formatChips } from "@/lib/format";
 import { ChipStack } from "./Chips";
 import { BOARD_POS, POT_POS } from "./layout";
@@ -16,6 +17,18 @@ export function Pot({ collected, total }: { collected: number; total: number }) 
         Банк: <b className="text-cream">{formatChips(total)}</b>
       </span>
       {collected > 0 && <ChipStack amount={collected} />}
+    </div>
+  );
+}
+
+/** A notice in the middle of the felt, e.g. while waiting for players. */
+export function TableMessage({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/55 px-5 py-2.5 text-center font-slab text-[20px] text-cream shadow-lg"
+      style={{ left: BOARD_POS.x, top: BOARD_POS.y }}
+    >
+      {children}
     </div>
   );
 }

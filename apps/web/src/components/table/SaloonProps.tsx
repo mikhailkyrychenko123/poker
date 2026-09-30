@@ -1,4 +1,4 @@
-import type { Weapon as WeaponKind } from "@/lib/table-view";
+import type { Weapon as WeaponKind } from "@poker/protocol";
 import type { Point } from "./layout";
 import { Weapon } from "./Weapon";
 

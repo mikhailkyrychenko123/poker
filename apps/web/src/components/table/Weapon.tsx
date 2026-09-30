@@ -1,4 +1,4 @@
-import type { Weapon as WeaponKind } from "@/lib/table-view";
+import type { Weapon as WeaponKind } from "@poker/protocol";
 
 /** A (mostly harmless) weapon lying on the rail next to the player's drink. Drawn in a 100×32 box. */
 export function Weapon({ kind }: { kind: WeaponKind }) {

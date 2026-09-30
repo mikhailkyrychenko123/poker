@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@poker/engine": "workspace:*",
+    "@poker/protocol": "workspace:*",
     "next": "16.3.7",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

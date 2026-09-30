@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatChips } from "@/lib/format";
-import type { ActionType, HeroOptions } from "@/lib/table-view";
+import type { ActionType, HeroOptions } from "@poker/protocol";
 
 type ActionPanelProps = {
   options: HeroOptions;

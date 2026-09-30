@@ -1,4 +1,4 @@
-import type { AvatarLook } from "@/lib/table-view";
+import type { AvatarLook } from "@poker/protocol";
 
 /** Placeholder cowboy portrait until players can upload their own. */
 export function Avatar({ look }: { look: AvatarLook }) {
