@@ -1,12 +1,16 @@
-import { RANKS, SUITS } from "@poker/engine";
+import Link from "next/link";
 
 export default function Home() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 bg-emerald-950 text-emerald-50">
-      <h1 className="text-4xl font-bold">Poker</h1>
-      <p className="text-emerald-300">
-        Stage 0: project skeleton. Engine connected: {SUITS.length * RANKS.length} cards in a deck.
+    <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
+      <p className="font-western text-[13px] tracking-[0.45em] text-brass">★ EST. 1878 ★</p>
+      <h1 className="font-slab text-5xl text-cream drop-shadow-[0_3px_6px_rgba(0,0,0,.7)]">Пыльное ущелье</h1>
+      <p className="max-w-md text-cream/70">
+        Закрытый покерный салун для своих. Техасский холдем, только виртуальные фишки.
       </p>
+      <Link href="/table" className="btn-western btn-raise mt-2 px-10 py-3 text-lg">
+        За стол
+      </Link>
     </main>
   );
 }

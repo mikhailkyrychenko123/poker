@@ -1,29 +1,35 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Kelly_Slab, Roboto_Condensed, Rye } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+const ui = Roboto_Condensed({
+  variable: "--font-ui",
+  subsets: ["latin", "cyrillic"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+// Slab serif with Cyrillic for Russian headings.
+const slab = Kelly_Slab({
+  variable: "--font-slab-display",
+  weight: "400",
+  subsets: ["latin", "cyrillic"],
+});
+
+// Wild West poster face; Latin only, used for decorative English lettering.
+const western = Rye({
+  variable: "--font-western-display",
+  weight: "400",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "Poker",
-  description: "Private Texas Hold'em for friends",
+  title: "Пыльное ущелье",
+  description: "Закрытый покерный салун: техасский холдем для друзей",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="ru" className={`${ui.variable} ${slab.variable} ${western.variable} h-full antialiased`}>
+      <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );
 }
