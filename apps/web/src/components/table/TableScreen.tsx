@@ -61,7 +61,7 @@ export function TableScreen() {
           if (!player) return <EmptySeat key={index} pos={layout.seat} />;
           return (
             <Fragment key={index}>
-              <SaloonProps at={layout.props} mirrored={layout.propsMirrored} />
+              <SaloonProps at={layout.props} mirrored={layout.propsMirrored} weapon={player.weapon} />
               {player.bet > 0 && <BetSpot pos={layout.bet} amount={player.bet} />}
               {player.win && <BetSpot pos={layout.bet} amount={player.win.amount} win />}
               <Seat

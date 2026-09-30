@@ -246,9 +246,24 @@ body {
   animation: ember 1.8s ease-in-out infinite;
 }
 
+@keyframes blaster-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.blaster-glow {
+  filter: drop-shadow(0 0 2px #4ff0ff);
+  animation: blaster-glow 1.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .smoke,
   .ember,
+  .blaster-glow,
   .seat-active,
   .seat-winner {
     animation: none;

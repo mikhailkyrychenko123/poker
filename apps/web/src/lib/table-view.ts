@@ -9,10 +9,14 @@ export type ActionType = "fold" | "check" | "call" | "bet" | "raise" | "allin";
 
 export type AvatarLook = { bg: string; hat: string; scarf: string; skin: string };
 
+export type Weapon = "toyGun" | "blaster" | "slingshot" | "nunchaku";
+
 export type PlayerView = {
   id: string;
   name: string;
   avatar: AvatarLook;
+  /** Decoration next to the player's whiskey. */
+  weapon: Weapon;
   stack: number;
   /** Chips put in on the current street. */
   bet: number;

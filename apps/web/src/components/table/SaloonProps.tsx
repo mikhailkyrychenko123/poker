@@ -1,16 +1,20 @@
+import type { Weapon as WeaponKind } from "@/lib/table-view";
 import type { Point } from "./layout";
+import { Weapon } from "./Weapon";
 
 const WIDTH = 110;
-const HEIGHT = 72;
+/** Height of the glass + ashtray row; the weapon lies in front of it. */
+const ROW_HEIGHT = 72;
+const HEIGHT = ROW_HEIGHT + 30;
 
-/** A glass of whiskey on the rocks and a smouldering cigar in an ashtray. */
-export function SaloonProps({ at, mirrored }: { at: Point; mirrored: boolean }) {
+/** A glass of whiskey on the rocks, a smouldering cigar and the player's weapon. */
+export function SaloonProps({ at, mirrored, weapon }: { at: Point; mirrored: boolean; weapon: WeaponKind }) {
   return (
     <svg
       className="pointer-events-none absolute z-10"
       style={{
         left: at.x - WIDTH / 2,
-        top: at.y - HEIGHT + 8,
+        top: at.y - ROW_HEIGHT + 8,
         transform: mirrored ? "scaleX(-1)" : undefined,
       }}
       width={WIDTH}
@@ -59,6 +63,10 @@ export function SaloonProps({ at, mirrored }: { at: Point; mirrored: boolean }) 
           fill="none"
         />
       ))}
+
+      <g transform={`translate(5 ${ROW_HEIGHT - 4})`}>
+        <Weapon kind={weapon} />
+      </g>
     </svg>
   );
 }

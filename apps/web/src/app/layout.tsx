@@ -22,8 +22,8 @@ const western = Rye({
 });
 
 export const metadata: Metadata = {
-  title: "Пыльное ущелье",
-  description: "Закрытый покерный салун: техасский холдем для друзей",
+  title: "Покер по Теремковски",
+  description: "Закрытый покер в ковбойском стиле: техасский холдем для друзей",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -112,8 +112,8 @@ export function TableFelt() {
 
       {/* saloon sign on the felt */}
       <g fill="rgba(243,230,200,.13)" textAnchor="middle" style={{ fontFamily: "var(--font-western-display)" }}>
-        <text x={cx} y={cy + 118} fontSize="30" letterSpacing="6">
-          DUSTY GULCH
+        <text x={cx} y={cy + 118} fontSize="26" letterSpacing="4">
+          TEREMKOVSKI POKER
         </text>
         <text x={cx} y={cy + 140} fontSize="13" letterSpacing="5">
           ★ SALOON · EST. 1878 ★
