@@ -1,25 +1,31 @@
-import { STAGE, TABLE } from "./layout";
+import type { TableLayout } from "./layout";
 
-const STUD_COUNT = 48;
-const studs = Array.from({ length: STUD_COUNT }, (_, i) => {
-  const a = (i / STUD_COUNT) * Math.PI * 2;
-  // Rounded so server and browser render identical attributes (hydration).
-  const round = (n: number) => Math.round(n * 10) / 10;
-  return { x: round(TABLE.cx + 450 * Math.cos(a)), y: round(TABLE.cy + 235 * Math.sin(a)) };
-});
+// Rounded so server and browser render identical attributes (hydration).
+const round = (n: number) => Math.round(n * 10) / 10;
+
+function studPositions({ cx, cy, feltRx, feltRy, railRx, railRy, studs }: TableLayout["table"]) {
+  return Array.from({ length: studs }, (_, i) => {
+    const a = (i / studs) * Math.PI * 2;
+    return { x: round(cx + ((feltRx + railRx) / 2) * Math.cos(a)), y: round(cy + ((feltRy + railRy) / 2) * Math.sin(a)) };
+  });
+}
 
 /**
  * Static table art: wooden rail with brass studs and the felt.
  * Also hosts the shared SVG gradients used by other table components.
  */
-export function TableFelt() {
-  const { cx, cy, feltRx, feltRy, railRx, railRy } = TABLE;
+export function TableFelt({ layout }: { layout: TableLayout }) {
+  const { stage, table, logo } = layout;
+  const { cx, cy, feltRx, feltRy, railRx, railRy } = table;
+  // Rail details were drawn for a 40px rail; scale them to this layout.
+  const k = (railRx - feltRx) / 40;
+  const studs = studPositions(table);
   return (
     <svg
       className="absolute inset-0"
-      width={STAGE.width}
-      height={STAGE.height}
-      viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}
+      width={stage.width}
+      height={stage.height}
+      viewBox={`0 0 ${stage.width} ${stage.height}`}
       aria-hidden
     >
       <defs>
@@ -64,19 +70,19 @@ export function TableFelt() {
       </defs>
 
       {/* shadow on the floor */}
-      <ellipse cx={cx} cy={cy + 26} rx={railRx + 10} ry={railRy + 8} fill="rgba(0,0,0,.6)" filter="url(#blur-8)" />
+      <ellipse cx={cx} cy={cy + 26 * k} rx={railRx + 10 * k} ry={railRy + 8 * k} fill="rgba(0,0,0,.6)" filter="url(#blur-8)" />
 
       {/* wooden rail */}
       <ellipse cx={cx} cy={cy} rx={railRx} ry={railRy} fill="url(#rail)" stroke="#170a04" strokeWidth="3" />
-      <ellipse cx={cx} cy={cy} rx={railRx - 7} ry={railRy - 7} fill="none" stroke="rgba(255,214,160,.14)" strokeWidth="2" />
-      <ellipse cx={cx} cy={cy} rx={railRx - 14} ry={railRy - 14} fill="none" stroke="rgba(0,0,0,.2)" strokeWidth="1" />
-      <ellipse cx={cx} cy={cy} rx={railRx - 26} ry={railRy - 26} fill="none" stroke="rgba(0,0,0,.18)" strokeWidth="1" />
+      <ellipse cx={cx} cy={cy} rx={railRx - 7 * k} ry={railRy - 7 * k} fill="none" stroke="rgba(255,214,160,.14)" strokeWidth="2" />
+      <ellipse cx={cx} cy={cy} rx={railRx - 14 * k} ry={railRy - 14 * k} fill="none" stroke="rgba(0,0,0,.2)" strokeWidth="1" />
+      <ellipse cx={cx} cy={cy} rx={railRx - 26 * k} ry={railRy - 26 * k} fill="none" stroke="rgba(0,0,0,.18)" strokeWidth="1" />
       {studs.map((s, i) => (
-        <circle key={i} cx={s.x} cy={s.y} r="3.6" fill="url(#brass)" stroke="rgba(0,0,0,.45)" strokeWidth=".6" />
+        <circle key={i} cx={s.x} cy={s.y} r={round(3.6 * Math.max(k, 0.7))} fill="url(#brass)" stroke="rgba(0,0,0,.45)" strokeWidth=".6" />
       ))}
 
       {/* felt */}
-      <ellipse cx={cx} cy={cy} rx={feltRx + 6} ry={feltRy + 6} fill="#1a0b04" />
+      <ellipse cx={cx} cy={cy} rx={feltRx + 6 * k} ry={feltRy + 6 * k} fill="#1a0b04" />
       <ellipse cx={cx} cy={cy} rx={feltRx} ry={feltRy} fill="url(#felt)" />
       <rect
         x={cx - feltRx}
@@ -102,8 +108,8 @@ export function TableFelt() {
       <ellipse
         cx={cx}
         cy={cy}
-        rx={330}
-        ry={152}
+        rx={feltRx * 0.77}
+        ry={feltRy * 0.71}
         fill="none"
         stroke="rgba(243,230,200,.13)"
         strokeWidth="2"
@@ -112,10 +118,10 @@ export function TableFelt() {
 
       {/* saloon sign on the felt */}
       <g fill="rgba(243,230,200,.13)" textAnchor="middle" style={{ fontFamily: "var(--font-western-display)" }}>
-        <text x={cx} y={cy + 118} fontSize="26" letterSpacing="4">
+        <text x={cx} y={logo.y} fontSize={logo.size} letterSpacing={logo.spacing}>
           TEREMKOVSKI POKER
         </text>
-        <text x={cx} y={cy + 140} fontSize="13" letterSpacing="5">
+        <text x={cx} y={logo.y + logo.subSize * 1.7} fontSize={logo.subSize} letterSpacing={logo.spacing + 1}>
           ★ SALOON · EST. 1878 ★
         </text>
       </g>

@@ -12,6 +12,24 @@
   --color-brass-dark: #7a5a1e;
 }
 
+/* no double-tap zoom delay on phones */
+button,
+a,
+input,
+select {
+  touch-action: manipulation;
+}
+
+/* bigger bet slider thumb for fingers */
+.bet-slider::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+}
+.bet-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+}
+
 /* ---------- saloon backdrop ---------- */
 
 body {

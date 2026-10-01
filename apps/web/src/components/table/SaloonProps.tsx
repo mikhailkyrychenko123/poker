@@ -7,18 +7,20 @@ const WIDTH = 110;
 const ROW_HEIGHT = 72;
 const HEIGHT = ROW_HEIGHT + 30;
 
+type SaloonPropsProps = { at: Point; mirrored: boolean; weapon: WeaponKind; scale?: number };
+
 /** A glass of whiskey on the rocks, a smouldering cigar and the player's weapon. */
-export function SaloonProps({ at, mirrored, weapon }: { at: Point; mirrored: boolean; weapon: WeaponKind }) {
+export function SaloonProps({ at, mirrored, weapon, scale = 1 }: SaloonPropsProps) {
   return (
     <svg
       className="pointer-events-none absolute z-10"
       style={{
-        left: at.x - WIDTH / 2,
-        top: at.y - ROW_HEIGHT + 8,
+        left: at.x - (WIDTH * scale) / 2,
+        top: at.y - (ROW_HEIGHT - 8) * scale,
         transform: mirrored ? "scaleX(-1)" : undefined,
       }}
-      width={WIDTH}
-      height={HEIGHT}
+      width={WIDTH * scale}
+      height={HEIGHT * scale}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       aria-hidden
     >

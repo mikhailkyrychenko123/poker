@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Kelly_Slab, Roboto_Condensed, Rye } from "next/font/google";
 import "./globals.css";
 
@@ -24,6 +24,14 @@ const western = Rye({
 export const metadata: Metadata = {
   title: "Покер по Теремковски",
   description: "Закрытый покер в ковбойском стиле: техасский холдем для друзей",
+};
+
+// viewport-fit=cover lets the phone layout use env(safe-area-inset-*) around notches.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#1b0e07",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

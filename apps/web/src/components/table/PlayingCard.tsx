@@ -2,6 +2,7 @@ import type { Card, Rank, Suit } from "@poker/engine";
 import { rankText } from "@/lib/format";
 
 const SIZES = {
+  xs: { width: 30, height: 42, fontSize: 10 },
   sm: { width: 46, height: 64, fontSize: 15 },
   md: { width: 60, height: 84, fontSize: 19 },
   lg: { width: 62, height: 87, fontSize: 20 },

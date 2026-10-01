@@ -5,8 +5,8 @@ import type { Card } from "@poker/engine";
 import { formatChips } from "@/lib/format";
 import type { ActionType, PlayerView } from "@poker/protocol";
 import { Avatar } from "./Avatar";
-import type { Point } from "./layout";
-import { PlayingCard } from "./PlayingCard";
+import type { Point, SeatLayout } from "./layout";
+import { type CardSize, PlayingCard } from "./PlayingCard";
 
 const ACTION_LABEL: Record<ActionType, string> = {
   fold: "Фолд",
@@ -26,9 +26,51 @@ const ACTION_COLOR: Record<ActionType, string> = {
   allin: "bg-red-800",
 };
 
+/** Pixel sizes of a seat on the desktop canvas and on the phone canvas. */
+const SIZES = {
+  normal: {
+    width: 190,
+    avatar: 76,
+    plate: 170,
+    overlap: 12,
+    name: 14,
+    stack: 17,
+    badge: 11,
+    label: 12,
+    offline: 22,
+    heroCard: "md" as CardSize,
+    heroTop: -8,
+    card: "sm" as CardSize,
+    cardsTop: 18,
+    cardsLeft: { right: 112, left: 6 },
+    cardOverlap: { hero: -12, other: -18 },
+  },
+  compact: {
+    width: 120,
+    avatar: 48,
+    plate: 116,
+    overlap: 8,
+    name: 12,
+    stack: 14,
+    badge: 10,
+    label: 10,
+    offline: 16,
+    heroCard: "md" as CardSize,
+    heroTop: -30,
+    card: "xs" as CardSize,
+    cardsTop: 10,
+    cardsLeft: { right: 74, left: 2 },
+    cardOverlap: { hero: -14, other: -12 },
+  },
+};
+
+type SeatSize = (typeof SIZES)["normal"];
+
 type SeatProps = {
   player: PlayerView;
   pos: Point;
+  cardsSide: SeatLayout["cardsSide"];
+  compact: boolean;
   isHero: boolean;
   isActive: boolean;
   turnTimeMs: number;
@@ -46,6 +88,8 @@ type SeatProps = {
 export function Seat({
   player,
   pos,
+  cardsSide,
+  compact,
   isHero,
   isActive,
   turnTimeMs,
@@ -55,6 +99,7 @@ export function Seat({
   dealFrom,
   winningCards,
 }: SeatProps) {
+  const size = compact ? SIZES.compact : SIZES.normal;
   const folded = player.status === "folded";
   const stackText =
     player.status === "allin"
@@ -67,14 +112,18 @@ export function Seat({
 
   return (
     <div
-      className="absolute z-30 flex w-[190px] -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-      style={{ left: pos.x, top: pos.y }}
+      className="absolute z-30 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+      style={{ left: pos.x, top: pos.y, width: size.width }}
     >
-      <div className={`relative size-[76px] transition-[filter,opacity] ${folded ? "opacity-50 grayscale" : ""}`}>
+      <div
+        className={`relative transition-[filter,opacity] ${folded ? "opacity-50 grayscale" : ""}`}
+        style={{ width: size.avatar, height: size.avatar }}
+      >
         <Avatar look={player.avatar} />
         {!player.connected && (
           <span
-            className="absolute right-0 top-0 grid size-[22px] place-items-center rounded-full border-2 border-[#1a0c05] bg-red-700 text-[12px] font-bold text-white"
+            className="absolute right-0 top-0 grid place-items-center rounded-full border-2 border-[#1a0c05] bg-red-700 font-bold text-white"
+            style={{ width: size.offline, height: size.offline, fontSize: size.offline * 0.55 }}
             title="Нет связи"
           >
             !
@@ -86,6 +135,8 @@ export function Seat({
         <HoleCards
           cards={player.cards}
           isHero={isHero}
+          size={size}
+          side={cardsSide}
           dealKey={dealKey}
           from={{ x: dealFrom.x - pos.x, y: dealFrom.y - pos.y }}
           winningCards={winningCards}
@@ -93,15 +144,17 @@ export function Seat({
       )}
 
       <div
-        className={`plate-wood relative z-10 -mt-3 w-[170px] rounded-lg px-3 pb-1.5 pt-1 text-center ${
+        className={`plate-wood relative z-10 rounded-lg text-center ${compact ? "px-1.5 pb-1 pt-0.5" : "px-3 pb-1.5 pt-1"} ${
           isActive ? "seat-active" : ""
         } ${player.win ? "seat-winner" : ""} ${folded ? "opacity-60" : ""}`}
+        style={{ width: size.plate, marginTop: -size.overlap }}
       >
-        <div className="truncate text-[14px] leading-tight text-cream/90">{player.name}</div>
+        <div className="truncate leading-tight text-cream/90" style={{ fontSize: size.name }}>
+          {player.name}
+        </div>
         <div
-          className={`text-[17px] font-bold leading-tight ${
-            player.status === "allin" ? "text-[#ff8a5c]" : "text-[#f0c65a]"
-          }`}
+          className={`font-bold leading-tight ${player.status === "allin" ? "text-[#ff8a5c]" : "text-[#f0c65a]"}`}
+          style={{ fontSize: size.stack }}
         >
           {stackText}
         </div>
@@ -114,9 +167,10 @@ export function Seat({
 
         {player.lastAction && !isActive && !player.win && (
           <div
-            className={`absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded px-2 py-px text-[11px] font-bold uppercase tracking-wide text-white shadow-[0_2px_4px_rgba(0,0,0,.6)] ${
+            className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded px-1.5 py-px font-bold uppercase tracking-wide text-white shadow-[0_2px_4px_rgba(0,0,0,.6)] ${
               ACTION_COLOR[player.lastAction.type]
             }`}
+            style={{ fontSize: size.badge, bottom: -size.badge - 2 }}
           >
             {ACTION_LABEL[player.lastAction.type]}
             {player.lastAction.amount ? ` ${formatChips(player.lastAction.amount)}` : ""}
@@ -126,9 +180,10 @@ export function Seat({
 
       {player.handLabel && (
         <div
-          className={`mt-1 whitespace-nowrap rounded px-2 py-px text-[12px] shadow ${
+          className={`mt-1 max-w-[180%] truncate whitespace-nowrap rounded px-1.5 py-px shadow ${
             player.win ? "bg-[#e0b43a] font-bold text-[#2a1608]" : "bg-black/65 text-cream/85"
           }`}
+          style={{ fontSize: size.label }}
         >
           {player.handLabel}
         </div>
@@ -140,19 +195,26 @@ export function Seat({
 function HoleCards({
   cards,
   isHero,
+  size,
+  side,
   dealKey,
   from,
   winningCards,
 }: {
   cards: (Card | null)[];
   isHero: boolean;
+  size: SeatSize;
+  side: SeatLayout["cardsSide"];
   dealKey: string;
   from: Point;
   winningCards?: Card[];
 }) {
+  // Hero's cards cover the avatar (like PokerStars); opponents' sit beside it, towards the table centre.
+  const style: CSSProperties = isHero
+    ? { top: size.heroTop, left: "50%", transform: "translateX(-50%)" }
+    : { top: size.cardsTop, left: size.cardsLeft[side] };
   return (
-    // Hero's cards cover the avatar (like PokerStars); opponents' sit to the right so faces stay visible.
-    <div className={`absolute flex ${isHero ? "-top-2 left-1/2 -translate-x-1/2" : "left-[112px] top-[18px]"}`}>
+    <div className="absolute flex" style={style}>
       {cards.map((card, i) => (
         <div
           key={`${dealKey}-${i}`}
@@ -162,14 +224,14 @@ function HoleCards({
               "--from-x": `${from.x}px`,
               "--from-y": `${from.y}px`,
               animationDelay: `${i * 120}ms`,
-              marginLeft: i === 0 ? 0 : isHero ? -12 : -18,
+              marginLeft: i === 0 ? 0 : isHero ? size.cardOverlap.hero : size.cardOverlap.other,
             } as CSSProperties
           }
         >
           <div style={{ transform: `rotate(${i === 0 ? -6 : 6}deg)`, transformOrigin: "50% 100%" }}>
             <PlayingCard
               card={card}
-              size={isHero ? "md" : "sm"}
+              size={isHero ? size.heroCard : size.card}
               dimmed={!!card && !!winningCards && !winningCards.includes(card)}
             />
           </div>
@@ -194,9 +256,10 @@ function TurnTimer({ durationMs, elapsedMs }: { durationMs: number; elapsedMs: n
   );
 }
 
-export function EmptySeat({ pos, onSit }: { pos: Point; onSit?: () => void }) {
-  const className =
-    "absolute z-30 grid h-[54px] w-[150px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border-2 border-dashed text-sm";
+export function EmptySeat({ pos, compact, onSit }: { pos: Point; compact: boolean; onSit?: () => void }) {
+  const className = `absolute z-30 grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border-2 border-dashed ${
+    compact ? "h-[40px] w-[92px] text-[11px]" : "h-[54px] w-[150px] text-sm"
+  }`;
   if (onSit) {
     return (
       <button
@@ -211,7 +274,7 @@ export function EmptySeat({ pos, onSit }: { pos: Point; onSit?: () => void }) {
   }
   return (
     <div className={`${className} border-cream/25 bg-black/35 text-cream/55`} style={{ left: pos.x, top: pos.y }}>
-      Свободное место
+      {compact ? "Свободно" : "Свободное место"}
     </div>
   );
 }

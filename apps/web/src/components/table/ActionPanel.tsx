@@ -29,11 +29,11 @@ export function ActionPanel({ options, heroBet, potTotal, onAction }: ActionPane
   const highestBet = heroBet + callAmount;
   const potAfterCall = potTotal + callAmount;
   const presets = [
-    { label: "Мин", value: min },
-    { label: "½ банка", value: highestBet + potAfterCall / 2 },
-    { label: "¾ банка", value: highestBet + potAfterCall * 0.75 },
-    { label: "Банк", value: highestBet + potAfterCall },
-    { label: "Ва-банк", value: max },
+    { label: "Мин", short: "Мин", value: min },
+    { label: "½ банка", short: "½", value: highestBet + potAfterCall / 2 },
+    { label: "¾ банка", short: "¾", value: highestBet + potAfterCall * 0.75 },
+    { label: "Банк", short: "Банк", value: highestBet + potAfterCall },
+    { label: "Ва-банк", short: "Ва-банк", value: max },
   ];
 
   const commitDraft = () => {
@@ -47,7 +47,7 @@ export function ActionPanel({ options, heroBet, potTotal, onAction }: ActionPane
   const raiseLabel = raiseTo === max ? "Ва-банк" : highestBet === 0 ? "Ставка" : "Рейз до";
 
   return (
-    <div className="absolute z-40 flex w-[410px] flex-col gap-2" style={{ left: 858, bottom: 14 }}>
+    <div className="flex w-full flex-col gap-2">
       {canRaise && (
         <>
           <div className="flex items-center gap-1.5">
@@ -55,10 +55,13 @@ export function ActionPanel({ options, heroBet, potTotal, onAction }: ActionPane
               <button
                 key={p.label}
                 type="button"
+                title={p.label}
                 onClick={() => setRaiseTo(clamp(p.value))}
-                className="btn-preset flex-1 rounded px-1 py-1 text-[12px]"
+                className="btn-preset min-w-0 flex-1 truncate rounded px-0.5 py-1 text-[12px]"
               >
-                {p.label}
+                {/* Short labels on narrow phones */}
+                <span className="hidden sm:inline">{p.label}</span>
+                <span className="sm:hidden">{p.short}</span>
               </button>
             ))}
             <input
@@ -78,7 +81,7 @@ export function ActionPanel({ options, heroBet, potTotal, onAction }: ActionPane
             max={max}
             value={raiseTo}
             onChange={(e) => setRaiseTo(Number(e.target.value))}
-            className="h-[18px] w-full cursor-pointer accent-[#c9a24a]"
+            className="bet-slider h-[22px] w-full cursor-pointer accent-[#c9a24a]"
           />
         </>
       )}
