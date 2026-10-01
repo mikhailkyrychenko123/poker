@@ -7,7 +7,9 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "start": "pnpm --parallel --filter @poker/web --filter @poker/server start"
+    "start": "pnpm --parallel --filter @poker/web --filter @poker/server start",
+    "demo:add": "pnpm --filter @poker/server exec tsx scripts/demo-data.ts add",
+    "demo:remove": "pnpm --filter @poker/server exec tsx scripts/demo-data.ts remove"
   },
   "packageManager": "pnpm@12.8.1",
   "engines": {

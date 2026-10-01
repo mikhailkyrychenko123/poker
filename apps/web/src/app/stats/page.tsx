@@ -34,8 +34,10 @@ export default function StatsPage() {
         setError(r.error);
         return;
       }
-      if (game === null && r.data.games.length > 0) {
-        setGame(String(r.data.games[0].id));
+      // Open on the latest game that has hands; otherwise stay on "all games".
+      const latest = r.data.games.find((g) => g.hands > 0);
+      if (game === null && latest) {
+        setGame(String(latest.id));
         return;
       }
       setStats(r.data);

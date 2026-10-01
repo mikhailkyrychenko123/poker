@@ -262,7 +262,7 @@ export class Db {
 
   /** Final standings of the most recently finished game. */
   lastResults(): GameResult[] | null {
-    const game = this.db.prepare("SELECT id FROM games WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1").get() as
+    const game = this.db.prepare("SELECT id FROM games WHERE ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1").get() as
       | Row
       | undefined;
     if (!game) return null;
@@ -296,7 +296,7 @@ export class Db {
         .prepare(
           `SELECT g.id, g.started_at, g.ended_at,
              (SELECT COUNT(*) FROM hands h WHERE h.game_id = g.id AND h.aborted = 0) AS hands
-           FROM games g ORDER BY g.id DESC`,
+           FROM games g ORDER BY g.started_at DESC`,
         )
         .all() as Row[]
     ).map((r) => ({
@@ -334,15 +334,36 @@ export class Db {
 
   // ---------- small settings ----------
 
-  private getJson<T>(key: string): T | null {
+  getJson<T>(key: string): T | null {
     const row = this.db.prepare("SELECT value FROM kv WHERE key = ?").get(key) as Row | undefined;
     return row ? (JSON.parse(String(row.value)) as T) : null;
   }
 
-  private setJson(key: string, value: unknown) {
+  setJson(key: string, value: unknown) {
     this.db
       .prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .run(key, JSON.stringify(value));
+  }
+
+  /** Removes big games with all their players and hands (used to drop demo data). */
+  deleteGames(gameIds: number[]) {
+    this.transaction(() => {
+      for (const id of gameIds) {
+        this.db.prepare("DELETE FROM hands WHERE game_id = ?").run(id);
+        this.db.prepare("DELETE FROM game_players WHERE game_id = ?").run(id);
+        this.db.prepare("DELETE FROM games WHERE id = ?").run(id);
+      }
+    });
+  }
+
+  /** Removes accounts that no longer play in any game. */
+  deleteUsers(userIds: string[]) {
+    this.transaction(() => {
+      for (const id of userIds) {
+        this.db.prepare("DELETE FROM auth_tokens WHERE user_id = ?").run(Number(id));
+        this.db.prepare("DELETE FROM users WHERE id = ? AND id NOT IN (SELECT user_id FROM game_players)").run(Number(id));
+      }
+    });
   }
 
   tableSettings(): TableSettingsInput | null {
