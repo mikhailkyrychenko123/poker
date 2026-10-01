@@ -76,6 +76,7 @@ export function useTable() {
       endGame: () => send((s) => s.emitWithAck("admin:endGame")),
       addPlayer: (userId: string, chips: number) => send((s) => s.emitWithAck("admin:addPlayer", { userId, chips })),
       setChips: (userId: string, chips: number) => send((s) => s.emitWithAck("admin:setChips", { userId, chips })),
+      addChips: (userId: string, amount: number) => send((s) => s.emitWithAck("admin:addChips", { userId, amount })),
       resetHand: (dealerSeat: number | null) => send((s) => s.emitWithAck("admin:resetHand", dealerSeat)),
       kick: (userId: string) => send((s) => s.emitWithAck("admin:kick", userId)),
       createInvite: () => send((s) => s.emitWithAck("admin:createInvite")),

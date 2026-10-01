@@ -116,6 +116,10 @@ describe("accounts", () => {
     const { player } = await adminAndPlayer();
     const client = await connect(player.token);
     expect(await client.emitWithAck("admin:endGame")).toEqual({ ok: false, error: "Только для админа" });
+    expect(await client.emitWithAck("admin:addChips", { userId: player.user.id, amount: 1000 })).toEqual({
+      ok: false,
+      error: "Только для админа",
+    });
   });
 });
 

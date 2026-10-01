@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // Build of the live game made by start.cmd (NEXT_DIST_DIR).
+    ".next-prod/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

@@ -275,6 +275,59 @@ describe("admin: reset, dealer, chips, end of game", () => {
     expect(table.seats[seat]!.sittingOut).toBe(false);
   });
 
+  it("adding chips between hands shows up at once, for everyone", () => {
+    headsUp();
+    checkDown();
+    const before = chipsOf(alice);
+    table.addChips(alice, 500);
+    expect(chipsOf(alice)).toBe(before + 500);
+    expect(table.member(alice)!.addedChips).toBe(500);
+    expect(savedChips(alice)).toBe(before + 500);
+    expect(view(bob).seats[0].player!.stack).toBe(before + 500);
+  });
+
+  it("chips added mid-hand are credited when the hand ends, not before", () => {
+    headsUp();
+    table.addChips(bob, 700);
+    const v = view(alice);
+    expect(v.seats[3].player!.pendingChips).toBe(700);
+    expect(v.seats[3].player!.stack).toBe(980); // still the in-hand stack: table stakes
+    expect(table.hand!.players.find((p) => p.seat === 3)!.stack).toBe(980);
+
+    checkDown();
+    const handResult = table.hand!.players.find((p) => p.seat === 3)!.stack;
+    expect(chipsOf(bob)).toBe(handResult + 700);
+    expect(savedChips(bob)).toBe(handResult + 700);
+    expect(view(alice).seats[3].player!.pendingChips).toBeUndefined();
+    expect(chipsOf(alice) + chipsOf(bob)).toBe(2000 + 700);
+  });
+
+  it("a mid-hand top-up survives a reset and a server restart", () => {
+    headsUp();
+    table.act(alice, { type: "raise", to: 300 });
+    table.addChips(alice, 400);
+    table.resetHand(null);
+    expect(chipsOf(alice)).toBe(1400); // refunded hand + top-up
+
+    vi.advanceTimersByTime(SETTINGS.startDelayMs);
+    table.addChips(bob, 250);
+    table.dispose();
+    table = newTable(); // restart mid-hand
+    expect(chipsOf(bob)).toBe(1250);
+  });
+
+  it("validates top-ups and brings a broke player back", () => {
+    headsUp();
+    expect(() => table.addChips(alice, 0)).toThrow("больше 0");
+    expect(() => table.addChips(alice, 2.5)).toThrow("больше 0");
+    expect(() => table.addChips(carol, 100)).toThrow("Игрок не в игре");
+    checkDown();
+    table.setChips(alice, 0);
+    expect(table.seats[0]).toMatchObject({ sittingOut: true, awayReason: "broke" });
+    table.addChips(alice, 300);
+    expect(table.seats[0]!.sittingOut).toBe(false);
+  });
+
   it("ending the game refunds the running hand, clears the table and keeps the results", () => {
     headsUp();
     table.act(alice, { type: "raise", to: 500 });

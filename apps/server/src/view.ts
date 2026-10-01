@@ -38,7 +38,8 @@ export function buildView(table: Table, viewer: UserRow, lastResults: GameResult
       name: member.name,
       avatar: avatarFor(player.userId),
       weapon: member.weapon,
-      stack: inHand ? inHand.stack : member.chips,
+      // Once a hand is over the saved chips are the truth (they include any top-up).
+      stack: inHand && running ? inHand.stack : member.chips,
       bet: inHand && running ? inHand.streetBet : 0,
       status:
         inHand?.folded && running
@@ -57,6 +58,8 @@ export function buildView(table: Table, viewer: UserRow, lastResults: GameResult
     if (label && inHand && !inHand.folded) view.handLabel = label;
     const won = winnings.get(index);
     if (won) view.win = { amount: won };
+    const pending = table.pendingFor(player.userId);
+    if (pending) view.pendingChips = pending;
     return { index, player: view };
   });
 
@@ -107,7 +110,7 @@ export function buildView(table: Table, viewer: UserRow, lastResults: GameResult
 /** Everything the admin panel shows. */
 export function buildAdminState(table: Table, db: Db, connectedUsers: Set<string>): AdminState {
   const { settings } = table;
-  const inHand = new Set(table.isHandRunning ? table.hand!.players.map((p) => p.id) : []);
+  const handStacks = new Map(table.isHandRunning ? table.hand!.players.map((p) => [p.id, p.stack]) : []);
   return {
     settings: {
       smallBlind: settings.smallBlind,
@@ -123,9 +126,11 @@ export function buildAdminState(table: Table, db: Db, connectedUsers: Set<string
         startingChips: m.startingChips,
         addedChips: m.addedChips,
         chips: m.chips,
+        liveChips: handStacks.get(m.userId) ?? m.chips,
+        pendingChips: table.pendingFor(m.userId),
         seat: table.seatOf(m.userId),
         connected: connectedUsers.has(m.userId),
-        inHand: inHand.has(m.userId),
+        inHand: handStacks.has(m.userId),
       })),
     },
     lastResults: db.lastResults(),

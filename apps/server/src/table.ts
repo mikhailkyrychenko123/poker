@@ -70,6 +70,12 @@ export class Table {
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
   private lastChatAt = new Map<string, number>();
+  /**
+   * Chips the admin added to players who are in the running hand. They are
+   * already counted in the member's saved chips (so an aborted hand or a
+   * restart keeps them) and are put on top of the hand result when it ends.
+   */
+  private pendingChips = new Map<string, number>();
   private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
@@ -349,6 +355,42 @@ export class Table {
     this.onChange();
   }
 
+  /** Tops a player up. During a hand the chips are credited as soon as it ends (table stakes). */
+  addChips(userId: string, amount: number) {
+    this.requireGame();
+    const member = this.member(userId);
+    if (!member) throw new TableError("Игрок не в игре");
+    if (!isInt(amount, 1, MAX_CHIPS)) throw new TableError("Сколько добавить: целое число больше 0");
+    if (member.chips + amount > MAX_CHIPS) throw new TableError("Слишком много фишек");
+
+    member.chips += amount;
+    member.addedChips += amount;
+    this.saveMember(member);
+
+    const seat = this.seatOf(userId);
+    const inHand = seat !== null && this.inHand(seat);
+    if (inHand) {
+      this.pendingChips.set(userId, (this.pendingChips.get(userId) ?? 0) + amount);
+    } else {
+      const player = seat === null ? null : this.seats[seat]!;
+      if (player?.awayReason === "broke") {
+        player.sittingOut = false;
+        player.awayReason = null;
+        this.scheduleNextHand(this.settings.startDelayMs);
+      }
+    }
+    this.addLog({
+      kind: "system",
+      text: `Админ добавил ${member.name} ${amount} фишек${inHand ? " (после этой раздачи)" : ""}`,
+    });
+    this.onChange();
+  }
+
+  /** Chips added during the running hand that will be credited when it ends. */
+  pendingFor(userId: string) {
+    return this.pendingChips.get(userId) ?? 0;
+  }
+
   kick(userId: string) {
     if (this.seatOf(userId) === null) throw new TableError("Игрок не за столом");
     this.standUp(userId);
@@ -416,8 +458,9 @@ export class Table {
     const hand = this.hand!;
     for (const p of hand.players) {
       const member = this.member(p.id);
-      if (member) member.chips = p.stack;
+      if (member) member.chips = p.stack + this.pendingFor(p.id);
     }
+    this.pendingChips.clear();
     this.db.transaction(() => {
       for (const p of hand.players) {
         const member = this.member(p.id);
@@ -449,6 +492,8 @@ export class Table {
    */
   private abortHand() {
     this.clearTurnTimer();
+    // Pending top-ups are already in the saved chips, which is exactly what the players keep now.
+    this.pendingChips.clear();
     if (!this.hand) return;
     if (!this.hand.isComplete) this.recordHand(true);
     this.hand = null;

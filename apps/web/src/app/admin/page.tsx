@@ -64,6 +64,7 @@ export default function AdminPage() {
 
       {admin.game ? (
         <>
+          <TopUp admin={admin} commands={adminCommands} run={run} />
           <HandControl admin={admin} commands={adminCommands} run={run} />
           <GameControl admin={admin} commands={adminCommands} run={run} />
         </>
@@ -83,6 +84,77 @@ export default function AdminPage() {
 }
 
 type SectionProps = { admin: AdminState; commands: AdminCommandsApi; run: Run };
+
+const QUICK_TOP_UPS = [500, 1000, 2000];
+
+/** Add chips to the players sitting at the table, while the game goes on. */
+function TopUp({ admin, commands, run }: SectionProps) {
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const seated = admin.game!.players.filter((p) => p.seat !== null).sort((a, b) => a.seat! - b.seat!);
+
+  const add = async (userId: string, name: string, amount: number) => {
+    const ok = await run(() => commands.addChips(userId, amount), `${name}: +${formatChips(amount)} фишек`);
+    if (ok) setAmounts((a) => without(a, userId));
+  };
+
+  return (
+    <Panel title="За столом сейчас">
+      {seated.length === 0 ? (
+        <p className="text-sm text-cream/70">За столом пока никого.</p>
+      ) : (
+        <ul className="divide-y divide-black/30">
+          {seated.map((p) => (
+            <li key={p.userId} className="flex flex-wrap items-center gap-2 py-2.5">
+              <div className="min-w-[150px] flex-1">
+                <div className="font-bold">
+                  <span
+                    className={`mr-1.5 inline-block size-2 rounded-full ${p.connected ? "bg-emerald-400" : "bg-stone-500"}`}
+                    title={p.connected ? "В сети" : "Не в сети"}
+                  />
+                  {p.name} <span className="text-xs font-normal text-cream/50">· место {p.seat! + 1}</span>
+                </div>
+                <div className="text-sm">
+                  <b className="text-[#f0c65a]">{formatChips(p.liveChips)}</b>
+                  {p.pendingChips > 0 && (
+                    <span className="text-emerald-300"> +{formatChips(p.pendingChips)} после раздачи</span>
+                  )}
+                  {p.inHand && p.pendingChips === 0 && <span className="text-cream/50"> · в раздаче</span>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK_TOP_UPS.map((amount) => (
+                  <Button key={amount} variant="plain" className="!px-2.5 !py-1.5 text-sm" onClick={() => add(p.userId, p.name, amount)}>
+                    +{formatChips(amount)}
+                  </Button>
+                ))}
+                <TextInput
+                  inputMode="numeric"
+                  placeholder="другое"
+                  aria-label={`Сколько добавить ${p.name}`}
+                  className="!w-24 !py-1 text-right"
+                  value={amounts[p.userId] ?? ""}
+                  onChange={(e) => setAmounts({ ...amounts, [p.userId]: e.target.value })}
+                />
+                <Button
+                  variant="raise"
+                  className="!px-3 !py-1.5 text-sm"
+                  disabled={!(Number(amounts[p.userId]) > 0)}
+                  onClick={() => add(p.userId, p.name, Number(amounts[p.userId]))}
+                >
+                  Добавить
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-cream/55">
+        Фишки появляются у игрока сразу. Если он сейчас в раздаче — зачислятся, как только она закончится (по правилам
+        докупаться посреди раздачи нельзя).
+      </p>
+    </Panel>
+  );
+}
 
 /** Abort the current hand (refunding all bets) and choose who deals next. */
 function HandControl({ admin, commands, run }: SectionProps) {

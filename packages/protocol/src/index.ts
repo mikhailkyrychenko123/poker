@@ -38,6 +38,8 @@ export type PlayerView = {
   lastAction?: { type: ActionType; amount?: number };
   handLabel?: string;
   win?: { amount: number };
+  /** Chips the admin added during the current hand; credited when it ends. */
+  pendingChips?: number;
   connected: boolean;
 };
 
@@ -138,6 +140,10 @@ export type AdminState = {
       addedChips: number;
       /** Chips outside the running hand (a running hand is refunded on reset). */
       chips: number;
+      /** What the player has in front of them right now (their stack in the running hand, if any; pending not included). */
+      liveChips: number;
+      /** Added by the admin during the running hand; credited when it ends. */
+      pendingChips: number;
       seat: number | null;
       connected: boolean;
       inHand: boolean;
@@ -156,6 +162,8 @@ export type AdminCommands = {
   "admin:endGame": (ack: (result: Ack) => void) => void;
   "admin:addPlayer": (player: { userId: string; chips: number }, ack: (result: Ack) => void) => void;
   "admin:setChips": (player: { userId: string; chips: number }, ack: (result: Ack) => void) => void;
+  /** Adds chips to a player; during a hand they are credited as soon as it ends. */
+  "admin:addChips": (player: { userId: string; amount: number }, ack: (result: Ack) => void) => void;
   /** Aborts the running hand, refunds every bet and deals the next hand with this dealer (null = next in turn). */
   "admin:resetHand": (dealerSeat: number | null, ack: (result: Ack) => void) => void;
   "admin:kick": (userId: string, ack: (result: Ack) => void) => void;

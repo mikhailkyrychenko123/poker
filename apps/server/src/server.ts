@@ -191,6 +191,7 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
     socket.on("admin:endGame", (ack) => admin(ack, () => table.endGame()));
     socket.on("admin:addPlayer", (p, ack) => admin(ack, () => table.addPlayer(p?.userId, p?.chips)));
     socket.on("admin:setChips", (p, ack) => admin(ack, () => table.setChips(p?.userId, p?.chips)));
+    socket.on("admin:addChips", (p, ack) => admin(ack, () => table.addChips(p?.userId, p?.amount)));
     socket.on("admin:resetHand", (dealer, ack) => admin(ack, () => table.resetHand(dealer ?? null)));
     socket.on("admin:kick", (id, ack) => admin(ack, () => table.kick(id)));
     socket.on("admin:createInvite", (ack) =>

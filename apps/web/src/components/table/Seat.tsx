@@ -157,6 +157,11 @@ export function Seat({
           style={{ fontSize: size.stack }}
         >
           {stackText}
+          {player.pendingChips ? (
+            <span className="ml-1 text-[0.75em] text-emerald-300" title="Добавлено админом, зачислится после раздачи">
+              +{formatChips(player.pendingChips)}
+            </span>
+          ) : null}
         </div>
 
         {isActive && (
