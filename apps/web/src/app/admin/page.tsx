@@ -421,7 +421,8 @@ const toForm = (s: TableSettingsInput) => ({
 });
 
 function Invites({ admin, commands, run }: SectionProps) {
-  const link = (code: string) => `${location.origin}/join/${code}`;
+  // Friends join from the internet, so links use the public address even when the admin is at home.
+  const link = (code: string) => `${admin.publicUrl ?? location.origin}/join/${code}`;
   return (
     <Panel title="Приглашения">
       <p className="mb-3 text-sm text-cream/70">Ссылка одноразовая: по ней друг создаёт аккаунт.</p>

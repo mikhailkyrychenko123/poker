@@ -130,6 +130,8 @@ export type TableSettingsInput = {
 };
 
 export type AdminState = {
+  /** Address friends use from the internet (e.g. https://1.2.3.4); invite links are built on it. */
+  publicUrl: string | null;
   settings: TableSettingsInput;
   game: {
     startedAt: number;

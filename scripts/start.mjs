@@ -143,6 +143,7 @@ const env = {
     ? {
         NEXT_PUBLIC_SAME_ORIGIN: "1",
         HOST: "127.0.0.1",
+        PUBLIC_URL: `https://${config.publicIp}`,
         WEB_ORIGIN: [`https://${config.publicIp}`, `http://${config.lanIp}`, "http://localhost", "http://127.0.0.1"].join(","),
       }
     : {}),

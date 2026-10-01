@@ -108,10 +108,16 @@ export function buildView(table: Table, viewer: UserRow, lastResults: GameResult
 }
 
 /** Everything the admin panel shows. */
-export function buildAdminState(table: Table, db: Db, connectedUsers: Set<string>): AdminState {
+export function buildAdminState(
+  table: Table,
+  db: Db,
+  connectedUsers: Set<string>,
+  publicUrl: string | null,
+): AdminState {
   const { settings } = table;
   const handStacks = new Map(table.isHandRunning ? table.hand!.players.map((p) => [p.id, p.stack]) : []);
   return {
+    publicUrl,
     settings: {
       smallBlind: settings.smallBlind,
       bigBlind: settings.bigBlind,

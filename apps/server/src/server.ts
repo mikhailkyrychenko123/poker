@@ -28,6 +28,8 @@ export type GameServerOptions = {
   settings: TableSettings;
   /** Allowed browser origins; any origin when omitted. */
   corsOrigins?: string[];
+  /** Public address for invite links (e.g. https://1.2.3.4). */
+  publicUrl?: string;
   now?: () => number;
 };
 
@@ -38,7 +40,15 @@ const MAX_FAILED_LOGINS = 10;
 
 const publicUser = (u: UserRow): User => ({ id: u.id, name: u.name, isAdmin: u.isAdmin });
 
-export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings, corsOrigins, now = Date.now }: GameServerOptions) {
+export async function startGameServer({
+  port,
+  host = "0.0.0.0",
+  dbPath,
+  settings,
+  corsOrigins,
+  publicUrl,
+  now = Date.now,
+}: GameServerOptions) {
   const db = new Db(dbPath);
   const connections = new Map<string, number>();
   const failedLogins = new Map<string, number[]>();
@@ -64,7 +74,7 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
         continue;
       }
       socket.emit("state", buildView(table, user, lastResults));
-      if (user.isAdmin) socket.emit("admin", (adminState ??= buildAdminState(table, db, connected)));
+      if (user.isAdmin) socket.emit("admin", (adminState ??= buildAdminState(table, db, connected, publicUrl ?? null)));
     }
   };
   const table = new Table({ ...settings }, db, broadcast, now);

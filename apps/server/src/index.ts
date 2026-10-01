@@ -15,6 +15,7 @@ const server = await startGameServer({
   port,
   host,
   corsOrigins,
+  publicUrl: process.env.PUBLIC_URL,
   dbPath: `${dataDir}/poker.db`,
   // Defaults for a fresh database; the admin panel overrides blinds, ante and turn time.
   settings: {
