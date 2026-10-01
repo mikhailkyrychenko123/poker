@@ -4,6 +4,8 @@ import { GAME_SERVER_PORT } from "@poker/protocol";
 import { startGameServer } from "./server";
 
 const port = Number(process.env.PORT ?? GAME_SERVER_PORT);
+// start.cmd sets HOST=127.0.0.1 so only Caddy (on this PC) can reach the server.
+const host = process.env.HOST ?? "0.0.0.0";
 const corsOrigins = process.env.WEB_ORIGIN?.split(",").map((o) => o.trim());
 // <repo>/data by default; kept out of git.
 const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data/", import.meta.url));
@@ -11,6 +13,7 @@ mkdirSync(dataDir, { recursive: true });
 
 const server = await startGameServer({
   port,
+  host,
   corsOrigins,
   dbPath: `${dataDir}/poker.db`,
   // Defaults for a fresh database; the admin panel overrides blinds, ante and turn time.
@@ -28,4 +31,4 @@ const server = await startGameServer({
   },
 });
 
-console.log(`Game server listening on port ${server.port}, data in ${dataDir}`);
+console.log(`Game server listening on ${host}:${server.port}, data in ${dataDir}`);

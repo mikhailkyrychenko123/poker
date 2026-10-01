@@ -17,3 +17,7 @@ Thumbs.db
 
 # SQLite database (chips, accounts)
 data/
+
+# Machine-specific: public/LAN address for start.cmd, downloaded tools
+poker.config.json
+tools/

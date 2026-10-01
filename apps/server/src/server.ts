@@ -129,7 +129,7 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
       }
 
       case "POST /api/login": {
-        const ip = req.socket.remoteAddress ?? "";
+        const ip = clientIp(req);
         const recent = (failedLogins.get(ip) ?? []).filter((t) => now() - t < LOGIN_WINDOW_MS);
         if (recent.length >= MAX_FAILED_LOGINS) {
           return sendJson(res, 429, { error: "Слишком много попыток, подождите 10 минут" });
@@ -285,6 +285,18 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
       db.close();
     },
   };
+}
+
+/**
+ * The player's address. Behind Caddy every request comes from this PC, so the
+ * real one is in X-Forwarded-For — trusted only when the request is local.
+ */
+function clientIp(req: IncomingMessage) {
+  const direct = req.socket.remoteAddress ?? "";
+  const local = direct === "127.0.0.1" || direct === "::1" || direct === "::ffff:127.0.0.1";
+  const forwarded = req.headers["x-forwarded-for"];
+  if (local && typeof forwarded === "string") return forwarded.split(",").at(-1)!.trim();
+  return direct;
 }
 
 function bearer(req: IncomingMessage) {

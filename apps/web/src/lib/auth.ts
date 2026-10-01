@@ -6,6 +6,8 @@ import { type AuthResponse, GAME_SERVER_PORT, type ServerStatus, type User } fro
 const TOKEN_KEY = "poker.auth";
 
 export function gameServerUrl() {
+  // Behind Caddy (start.cmd) the game server shares the site's address: /api and /socket.io are proxied.
+  if (process.env.NEXT_PUBLIC_SAME_ORIGIN === "1") return location.origin;
   return process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? `${location.protocol}//${location.hostname}:${GAME_SERVER_PORT}`;
 }
 
