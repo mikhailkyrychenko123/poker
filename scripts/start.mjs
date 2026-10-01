@@ -66,6 +66,8 @@ function caddyfile({ publicIp, lanIp }) {
   const slash = (p) => p.replaceAll("\\", "/");
   return `{
 	admin off
+	# Browsers send no SNI for an IP address; without this Caddy has no certificate to offer.
+	default_sni ${publicIp}
 	storage file_system "${slash(dataDir)}/caddy"
 	servers {
 		timeouts {
