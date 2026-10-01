@@ -103,8 +103,11 @@ https://${publicIp} {
 	import app
 }
 
-# Home network and this PC: plain HTTP (port 80 is not forwarded on the router).
+# Home network and this PC: plain HTTP. Even if port 80 is forwarded (for the redirect
+# to HTTPS), these plain-HTTP pages refuse anyone outside the home network.
 http://${lanIp}, http://localhost, http://127.0.0.1 {
+	@outside not remote_ip private_ranges
+	abort @outside
 	import app
 }
 `;
@@ -169,9 +172,10 @@ if (internet) {
 
 console.log("\nИгра запущена:");
 if (internet) {
-  console.log(`  друзьям в интернете — https://${config.publicIp}`);
+  console.log(`  друзьям в интернете — https://${config.publicIp}   (обязательно с https://)`);
   console.log(`  в домашней сети     — http://${config.lanIp}`);
   console.log("  на этом компьютере  — http://localhost");
+  console.log("  (адрес https://" + config.publicIp + " изнутри домашней сети открывает роутер — дома используйте адреса выше)");
 } else {
   console.log("  на этом компьютере — http://localhost:3000");
   console.log(`  в домашней сети    — http://${config?.lanIp ?? "192.168.0.101"}:3000`);
