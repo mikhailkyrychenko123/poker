@@ -185,7 +185,7 @@ type TableContentsProps = {
 };
 
 /** Seats, chips, dealer button, pot and board on the canvas. */
-function TableContents({ view, layout, collected, bets, waitingMessage, onSit }: TableContentsProps) {
+export function TableContents({ view, layout, collected, bets, waitingMessage, onSit }: TableContentsProps) {
   const seatCount = view.seats.length;
   const tableCenter = { x: layout.table.cx, y: layout.table.cy };
   const at = (seat: number) => layout.seats[screenPosition(seat, view.heroSeat, seatCount)];
@@ -351,6 +351,9 @@ function MobileHeader({
           >
             <Link href="/" className={item}>
               Лобби
+            </Link>
+            <Link href="/stats" className={item}>
+              Статистика
             </Link>
             {view.viewer.isAdmin && (
               <Link href="/admin" className={item}>

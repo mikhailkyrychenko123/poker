@@ -47,6 +47,9 @@ export default function AdminPage() {
           ← Лобби
         </Link>
         <h1 className="flex-1 font-slab text-3xl text-cream">Админка</h1>
+        <Link href="/stats" className="btn-preset rounded px-3 py-1 text-sm">
+          Статистика
+        </Link>
         <Link href="/table" className="btn-preset rounded px-3 py-1 text-sm">
           К столу →
         </Link>

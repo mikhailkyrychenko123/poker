@@ -77,6 +77,9 @@ export default function Lobby() {
           <Link href="/table" className="btn-western btn-raise px-8 py-2.5 text-lg">
             За стол
           </Link>
+          <Button variant="call" className="text-lg" onClick={() => router.push("/stats")}>
+            Статистика
+          </Button>
           {viewer.isAdmin && (
             <Button variant="call" className="text-lg" onClick={() => router.push("/admin")}>
               Админка

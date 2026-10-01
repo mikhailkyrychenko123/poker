@@ -12,6 +12,7 @@ import {
 import { Server, type Socket } from "socket.io";
 import { hashPassword, hashToken, newInviteCode, newToken, verifyPassword } from "./auth";
 import { Db, type UserRow } from "./db";
+import { buildStats, handDetail, summarizeHand } from "./stats";
 import { Table, TableError, type TableSettings, sanitize } from "./table";
 import { buildAdminState, buildView } from "./view";
 
@@ -31,6 +32,7 @@ export type GameServerOptions = {
 };
 
 const MAX_BODY_BYTES = 10_000;
+const HANDS_PAGE = 30;
 const LOGIN_WINDOW_MS = 10 * 60_000;
 const MAX_FAILED_LOGINS = 10;
 
@@ -82,7 +84,15 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
       return;
     }
 
-    const route = `${req.method} ${new URL(req.url ?? "/", "http://x").pathname}`;
+    const url = new URL(req.url ?? "/", "http://x");
+    const route = `${req.method} ${url.pathname}`;
+    // Statistics and hand history: any logged-in player.
+    if (req.method === "GET" && /^\/api\/(stats|hands)(\/|$)/.test(url.pathname)) {
+      const token = bearer(req);
+      const viewer = token ? db.userByToken(hashToken(token)) : null;
+      if (!viewer) return sendJson(res, 401, { error: "Нужно войти" });
+      return sendJson(res, ...statsRoute(url, viewer));
+    }
     switch (route) {
       case "GET /":
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("Poker game server");
@@ -150,6 +160,28 @@ export async function startGameServer({ port, host = "0.0.0.0", dbPath, settings
       default:
         return sendJson(res, 404, { error: "Не найдено" });
     }
+  }
+
+  /** Answers /api/stats, /api/hands and /api/hands/<id>. */
+  function statsRoute(url: URL, viewer: UserRow): [number, unknown] {
+    const game = url.searchParams.get("game");
+    const gameId = !game || game === "all" ? null : Number(game);
+    if (gameId !== null && !Number.isInteger(gameId)) return [400, { error: "Неверная игра" }];
+
+    if (url.pathname === "/api/stats") return [200, buildStats(db, gameId)];
+
+    const names = new Map(db.users().map((u) => [u.id, u]));
+    const nameOf = (id: string) => names.get(id)?.name ?? "?";
+    if (url.pathname === "/api/hands") {
+      const before = Number(url.searchParams.get("before")) || null;
+      const page = db.handsPage(gameId, before, HANDS_PAGE + 1);
+      return [200, { hands: page.slice(0, HANDS_PAGE).map((h) => summarizeHand(h, nameOf)), hasMore: page.length > HANDS_PAGE }];
+    }
+
+    const id = Number(url.pathname.split("/")[3]);
+    const hand = Number.isInteger(id) ? db.hand(id) : null;
+    if (!hand) return [404, { error: "Раздача не найдена" }];
+    return [200, handDetail(hand, viewer, names, settings.seats)];
   }
 
   function issueToken(user: UserRow): AuthResponse {

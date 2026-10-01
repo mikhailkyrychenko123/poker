@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import type { HandState } from "@poker/engine";
 import type { GameResult, TableSettingsInput, Weapon } from "@poker/protocol";
 
 // All persistent state lives in one SQLite file (node:sqlite, no extra install).
@@ -69,6 +70,28 @@ export type GameMember = {
 };
 
 export type TableMeta = { handNumber: number; dealerSeat: number | null };
+
+export type HandRow = {
+  id: number;
+  gameId: number;
+  number: number;
+  dealerSeat: number;
+  startedAt: number;
+  endedAt: number;
+  aborted: boolean;
+  state: HandState;
+};
+
+const toHand = (r: Row): HandRow => ({
+  id: Number(r.id),
+  gameId: Number(r.game_id),
+  number: Number(r.number),
+  dealerSeat: Number(r.dealer_seat),
+  startedAt: Number(r.started_at),
+  endedAt: Number(r.ended_at),
+  aborted: r.aborted === 1,
+  state: JSON.parse(String(r.state)) as HandState,
+});
 
 type Row = Record<string, string | number | null>;
 
@@ -264,6 +287,45 @@ export class Db {
         "INSERT INTO hands (game_id, number, dealer_seat, started_at, ended_at, aborted, state) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
       .run(h.gameId, h.number, h.dealerSeat, h.startedAt, h.endedAt, h.aborted ? 1 : 0, JSON.stringify(h.state));
+  }
+
+  /** All big games, newest first, with how many hands each has. */
+  games(): { id: number; startedAt: number; endedAt: number | null; hands: number }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT g.id, g.started_at, g.ended_at,
+             (SELECT COUNT(*) FROM hands h WHERE h.game_id = g.id AND h.aborted = 0) AS hands
+           FROM games g ORDER BY g.id DESC`,
+        )
+        .all() as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      startedAt: Number(r.started_at),
+      endedAt: r.ended_at === null ? null : Number(r.ended_at),
+      hands: Number(r.hands),
+    }));
+  }
+
+  /** Hands oldest first (for statistics); `gameId` null = every game. */
+  hands(gameId: number | null, { includeAborted = false } = {}): HandRow[] {
+    const where = [gameId === null ? "1 = 1" : "game_id = ?", includeAborted ? "1 = 1" : "aborted = 0"].join(" AND ");
+    const args = gameId === null ? [] : [gameId];
+    return (this.db.prepare(`SELECT * FROM hands WHERE ${where} ORDER BY id`).all(...args) as Row[]).map(toHand);
+  }
+
+  /** A page of hands, newest first, for the history list. */
+  handsPage(gameId: number | null, beforeId: number | null, limit: number): HandRow[] {
+    const conditions = [gameId === null ? "1 = 1" : "game_id = ?", beforeId === null ? "1 = 1" : "id < ?"];
+    const args = [...(gameId === null ? [] : [gameId]), ...(beforeId === null ? [] : [beforeId]), limit];
+    return (
+      this.db.prepare(`SELECT * FROM hands WHERE ${conditions.join(" AND ")} ORDER BY id DESC LIMIT ?`).all(...args) as Row[]
+    ).map(toHand);
+  }
+
+  hand(id: number): HandRow | null {
+    const row = this.db.prepare("SELECT * FROM hands WHERE id = ?").get(id) as Row | undefined;
+    return row ? toHand(row) : null;
   }
 
   countHands(gameId: number) {

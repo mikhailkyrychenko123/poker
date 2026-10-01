@@ -48,6 +48,9 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
 
 export const fetchStatus = () => request<ServerStatus>("GET", "/api/status");
 
+/** Authenticated GET to the game server's API. */
+export const apiGet = <T>(path: string) => request<T>("GET", path);
+
 export async function login(name: string, password: string) {
   const result = await request<AuthResponse>("POST", "/api/login", { name, password });
   if (result.ok) setToken(result.data.token);

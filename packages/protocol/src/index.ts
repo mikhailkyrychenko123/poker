@@ -1,4 +1,4 @@
-import type { Card, PlayerAction } from "@poker/engine";
+import type { Card, HandEvent, PlayerAction } from "@poker/engine";
 
 // Everything the game server and the browser say to each other.
 
@@ -184,3 +184,83 @@ export interface ClientToServerEvents extends AdminCommands {
   action: (action: PlayerAction, ack: (result: Ack) => void) => void;
   chat: (text: string, ack: (result: Ack) => void) => void;
 }
+
+// ---------- statistics & hand history (HTTP API, any logged-in user) ----------
+
+export type GameInfo = { id: number; startedAt: number; endedAt: number | null; hands: number };
+
+export type PlayerStats = {
+  userId: string;
+  name: string;
+  /** Hands dealt in (aborted hands don't count). */
+  hands: number;
+  /** Hands where the player won chips. */
+  won: number;
+  /** Chips won minus chips put in. */
+  net: number;
+  /** Share of hands with a voluntary call or raise before the flop (0–1). */
+  vpip: number;
+  /** Share of hands with a raise before the flop (0–1). */
+  pfr: number;
+  showdowns: number;
+  showdownsWon: number;
+  biggestPot: number;
+  bestHand: string | null;
+};
+
+/** GET /api/stats?game=<id|all> */
+export type StatsResponse = {
+  games: GameInfo[];
+  /** The game the numbers are for; null = all games. */
+  gameId: number | null;
+  totals: {
+    hands: number;
+    biggestPot: { amount: number; handId: number; number: number; winners: string[] } | null;
+  };
+  /** Sorted by net, best first. */
+  players: PlayerStats[];
+  /** Running net per player after each hand of one game (null before they joined). */
+  chart: { handNumbers: number[]; series: { userId: string; name: string; net: (number | null)[] }[] } | null;
+};
+
+export type HandSummary = {
+  id: number;
+  gameId: number;
+  number: number;
+  startedAt: number;
+  aborted: boolean;
+  pot: number;
+  winners: { name: string; amount: number }[];
+  /** Winning hand at showdown, if there was one. */
+  label: string | null;
+  players: number;
+};
+
+/** GET /api/hands?game=<id|all>&before=<handId> */
+export type HandsResponse = { hands: HandSummary[]; hasMore: boolean };
+
+/** GET /api/hands/<id>: everything needed to replay a hand, with hidden cards removed. */
+export type HandDetail = {
+  id: number;
+  gameId: number;
+  number: number;
+  startedAt: number;
+  aborted: boolean;
+  seatCount: number;
+  config: { smallBlind: number; bigBlind: number; ante: number };
+  dealerSeat: number;
+  /** The viewer's seat in this hand, if they played it. */
+  viewerSeat: number | null;
+  players: {
+    seat: number;
+    userId: string;
+    name: string;
+    avatar: AvatarLook;
+    weapon: Weapon;
+    startStack: number;
+    /** null = the viewer may not see them (folded or never shown). */
+    holeCards: Card[] | null;
+  }[];
+  /** Engine events in order, without private hole-card events. */
+  events: HandEvent[];
+};
