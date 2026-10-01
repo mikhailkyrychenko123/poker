@@ -26,8 +26,11 @@ function portFree(port) {
   });
 }
 
+// The live game gets its own build folder; development builds use .next and can't break it.
+const env = { ...process.env, NEXT_DIST_DIR: ".next-prod" };
+
 function run(args, cwd) {
-  return spawn(process.execPath, args, { cwd, stdio: "inherit" });
+  return spawn(process.execPath, args, { cwd, stdio: "inherit", env });
 }
 
 for (const port of [3000, 3001]) {

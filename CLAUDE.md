@@ -13,6 +13,6 @@ Private Texas Hold'em for friends, virtual chips only. Self-hosted on this Windo
 - UI is PokerStars-inspired but uses our own assets/branding.
 - Machine limits: 8 GB RAM, Docker/WSL unavailable (virtualization off) — install services natively on Windows. C: is nearly full; keep data on D:.
 - Two table layouts on fixed design canvases (`components/table/layout.ts`): DESKTOP 1280×800 (log + action panel on the canvas) and PORTRAIT 400×580 for upright phones/tablets (action panel in a bottom bar, chat in a drawer, menu in the header). Picked by `usePortrait()`.
-- The user's live game runs via `start.cmd` on ports 3000/3001 and serves `apps/web/.next`: don't run `next build` or occupy those ports while it runs. For development use the `web-alt` (3100) + `server-test` (3101, temp DB) configs in `.claude/launch.json`.
+- The user's live game runs via `start.cmd` on ports 3000/3001 and builds/serves `apps/web/.next-prod` (`NEXT_DIST_DIR`), so dev builds in `.next` are safe; just don't occupy those ports. For development use the `web-alt` (3100) + `server-test` (3101, temp DB) configs in `.claude/launch.json`.
 - Before writing Next.js code read `apps/web/AGENTS.md`.
 - Checks: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`.
