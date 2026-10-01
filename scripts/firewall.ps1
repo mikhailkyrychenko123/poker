@@ -4,6 +4,7 @@
 #  - Inbound TCP 80 is allowed ONLY for caddy.exe and ONLY from the home network.
 #  - Existing node.exe rules are narrowed to the home network, so Node itself can never be
 #    reached from the internet (the game servers listen on 127.0.0.1 anyway).
+#  - Broad caddy.exe rules Windows created from an "Allow access?" pop-up are removed.
 #
 # When start.cmd is closed caddy.exe isn't running, so nothing listens on 443/80 at all.
 #   -Remove   deletes the rules this script created (node.exe rules stay narrowed).
@@ -27,11 +28,19 @@ New-NetFirewallRule -Group $group -DisplayName "Poker: Caddy HTTP (home network 
   -Program $caddy -Protocol TCP -LocalPort 80 -RemoteAddress LocalSubnet -Profile Any | Out-Null
 Write-Host "Разрешено: caddy.exe — порт 443 (интернет) и порт 80 (только домашняя сеть)."
 
-$node = Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -like "*\node.exe" }
-foreach ($filter in $node) {
+# Rules Windows created by itself ("Allow access?" pop-ups) are too broad:
+#  - caddy.exe: removed — the two rules above are all it needs;
+#  - node.exe: narrowed to the home network (edge traversal off, which Windows requires for that).
+$filters = Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue |
+  Where-Object { $_.Program -like "*\node.exe" -or $_.Program -like "*\caddy.exe" }
+foreach ($filter in $filters) {
   $rule = $filter | Get-NetFirewallRule
-  if ($rule.Direction -eq "Inbound" -and $rule.Action -eq "Allow") {
-    $rule | Set-NetFirewallRule -RemoteAddress LocalSubnet
+  if ($rule.Group -eq $group -or $rule.Direction -ne "Inbound" -or $rule.Action -ne "Allow") { continue }
+  if ($filter.Program -like "*\caddy.exe") {
+    $rule | Remove-NetFirewallRule
+    Write-Host "Удалено лишнее правило: $($rule.DisplayName) ($($filter.Program))"
+  } else {
+    $rule | Set-NetFirewallRule -EdgeTraversalPolicy Block -RemoteAddress LocalSubnet
     Write-Host "Сужено до домашней сети: $($rule.DisplayName) ($($filter.Program))"
   }
 }
