@@ -10,11 +10,13 @@ type AuthFormProps = {
   mode: "login" | "register";
   title: string;
   intro?: ReactNode;
+  /** Shown under the form (outside it), e.g. a way to enter an invite. */
+  footer?: ReactNode;
   /** Invite code for registration (not needed for the very first admin). */
   invite?: string;
 };
 
-export function AuthForm({ mode, title, intro, invite }: AuthFormProps) {
+export function AuthForm({ mode, title, intro, footer, invite }: AuthFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -59,6 +61,7 @@ export function AuthForm({ mode, title, intro, invite }: AuthFormProps) {
             {mode === "login" ? "Войти" : "Создать аккаунт"}
           </Button>
         </form>
+        {footer}
       </Panel>
     </main>
   );
