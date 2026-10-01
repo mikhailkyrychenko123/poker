@@ -80,6 +80,8 @@ function caddyfile({ publicIp, lanIp }) {
 		max_size 1MB
 	}
 	header {
+		# defer: applied after Caddy and the app have written theirs, so "-Server" really removes it
+		defer
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
